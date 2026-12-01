@@ -25,6 +25,7 @@ import {
     renderWrapper,
 } from "../../TestHelper";
 import { CreateArtefactModal } from "../../../../src/app/views/shared/modals/CreateArtefactModal/CreateArtefactModal";
+import { TemplateInputComponent } from "../../../../src/app/views/shared/modals/CreateArtefactModal/ArtefactForms/ArtefactFormParameter";
 import { act, cleanup, fireEvent, RenderResult, waitFor, within } from "@testing-library/react";
 import {
     IOverviewArtefactItemList,
@@ -1273,6 +1274,26 @@ describe("Task creation widget", () => {
             );
         });
         expect(findElement(element, "#bParam")).toHaveValue("new plugin value");
+    });
+
+    it("leaves Tab available for focus navigation in multiline template editors", async () => {
+        const onTemplateValueChange = jest.fn();
+        const { getByRole } = renderWrapper(
+            <TemplateInputComponent
+                parameterId="multiline-template"
+                initialValue="{{ variable }}"
+                onTemplateValueChange={onTemplateValueChange}
+                setValidationError={jest.fn()}
+                ignoreUnboundVariables={false}
+                multiline
+            />,
+        );
+        const editor = getByRole("combobox");
+        await act(async () => editor.focus());
+        expect(editor).toHaveFocus();
+
+        expect(fireEvent.keyDown(editor, { key: "Tab", code: "Tab", keyCode: 9 })).toBe(true);
+        expect(onTemplateValueChange).not.toHaveBeenCalled();
     });
 
     it("should use existing template values on initialization and update", async () => {
