@@ -2,6 +2,7 @@ import { wrapTooltip } from "../../../../../utils/uiUtils";
 import React from "react";
 import {
     Icon,
+    IconButton,
     OverflowText,
     OverviewItemDescription,
     OverviewItemLine,
@@ -95,24 +96,22 @@ export const RuleOperator = ({ ruleOperator, textQuery, searchWords }: RuleOpera
                                 }
                                 placement="top"
                                 rootBoundary="viewport"
-                                usePlaceholder
                             >
-                                <span>
-                                    <Icon
-                                        data-test-id="operator-markdown-icon"
-                                        name="item-question"
-                                        onClick={() =>
-                                            ruleEditorUiContext.setCurrentRuleNodeInfo({
-                                                ...ruleOperatorToPluginDocumentation(
-                                                    ruleOperator,
-                                                    ruleEditorContext.operatorList,
-                                                ),
-                                                markdownDocumentation: operatorDoc,
-                                            })
-                                        }
-                                        small
-                                    />
-                                </span>
+                                <IconButton
+                                    data-test-id="operator-markdown-icon"
+                                    aria-label={t("RuleEditor.node.menu.description.label")}
+                                    name="item-question"
+                                    onClick={() =>
+                                        ruleEditorUiContext.setCurrentRuleNodeInfo({
+                                            ...ruleOperatorToPluginDocumentation(
+                                                ruleOperator,
+                                                ruleEditorContext.operatorList,
+                                            ),
+                                            markdownDocumentation: operatorDoc,
+                                        })
+                                    }
+                                    size="small"
+                                />
                             </Tooltip>
                         </>
                     )}

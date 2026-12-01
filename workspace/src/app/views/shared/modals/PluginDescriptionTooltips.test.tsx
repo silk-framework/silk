@@ -1,12 +1,14 @@
 import React from "react";
 import { CLASSPREFIX, TooltipProps } from "@eccenca/gui-elements";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 
 import "@testing-library/jest-dom";
 
 import en from "../../../../locales/manual/en.json";
+import { RuleEditorUiContext, ruleEditorUiContextDefaultValue } from "../RuleEditor/contexts/RuleEditorUiContext";
 import { RuleOperator } from "../RuleEditor/view/sidebar/RuleOperator";
 import type { SidebarRuleOperatorBase } from "../RuleEditor/view/sidebar/RuleEditorOperatorSidebar.typings";
 import { PluginDocumentationModal } from "./PluginDocumentationModal";
@@ -34,21 +36,37 @@ const literalDescription = "Matches *input*.\n\nReturns the original value.";
 const tooltipSelector = `.${CLASSPREFIX}-tooltip__content`;
 
 describe("Plugin description tooltips", () => {
-    it("preserves literal punctuation and the help hint in the documentation icon tooltip", async () => {
+    it("opens documentation from the keyboard and preserves literal tooltip text", async () => {
+        const user = userEvent.setup();
         const i18n = createInstance();
         await i18n.init({ lng: "en", resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
+        const setCurrentRuleNodeInfo = jest.fn();
         const { container } = render(
             <I18nextProvider i18n={i18n}>
-                <RuleOperator
-                    ruleOperator={{ ...ruleOperator, description: "Matches *input*.", markdownDocumentation: "# Help" }}
-                    searchWords={[]}
-                    textQuery=""
-                />
+                <RuleEditorUiContext.Provider value={{ ...ruleEditorUiContextDefaultValue, setCurrentRuleNodeInfo }}>
+                    <RuleOperator
+                        ruleOperator={{
+                            ...ruleOperator,
+                            description: "Matches *input*.",
+                            markdownDocumentation: "# Help",
+                        }}
+                        searchWords={[]}
+                        textQuery=""
+                    />
+                </RuleEditorUiContext.Provider>
             </I18nextProvider>,
         );
 
         expect(container.querySelector(tooltipSelector)?.textContent).toBe(
             "Matches *input*.\n\nClick to view full documentation",
+        );
+
+        const helpButton = screen.getByRole("button", { name: "Show documentation" });
+        await user.tab();
+        expect(helpButton).toHaveFocus();
+        await user.keyboard("{Enter}");
+        expect(setCurrentRuleNodeInfo).toHaveBeenCalledWith(
+            expect.objectContaining({ key: ruleOperator.pluginId, markdownDocumentation: "# Help" }),
         );
     });
 
