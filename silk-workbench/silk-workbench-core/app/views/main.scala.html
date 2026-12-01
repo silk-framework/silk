@@ -1,9 +1,9 @@
 @import config.WorkbenchConfig.WorkspaceReact
 @import org.silkframework.config.TaskSpec
 @import org.silkframework.workbench.Context
-@(context: Option[Context[_ <: TaskSpec]], selectedTab: String = "", titleLabel: String = "")(header: Html)(toolbar: Html)(content: Html)(implicit request: RequestHeader, workspaceReact: WorkspaceReact)
+@(context: Option[Context[_ <: TaskSpec]], selectedTab: String = "", titleLabel: String = "", loadJQuery: Boolean = true)(header: Html)(toolbar: Html)(content: Html)(implicit request: RequestHeader, workspaceReact: WorkspaceReact)
 
-@frame(header) {
+@frame(header, loadJQuery) {
     <div class="eccgui-application__container">
       <main class="cds--content eccgui-application__content">
         @content
