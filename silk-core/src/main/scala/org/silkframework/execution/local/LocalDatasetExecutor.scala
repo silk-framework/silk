@@ -492,7 +492,7 @@ abstract class LocalDatasetExecutor[DatasetType <: Dataset] extends DatasetExecu
     sink.init()
     for (quad <- quads.typedEntities) {
       sink.writeTriple(quad.subject.value, quad.predicate.value, quad.objectVal.value,
-        QuadEntitySchema.getValueType(quad.subject), QuadEntitySchema.getValueType(quad.objectVal))
+        QuadEntitySchema.getValueType(quad.objectVal), subjectType = QuadEntitySchema.getValueType(quad.subject))
       reportUpdater.increaseEntityCounter()
     }
     reportUpdater.executionDone()

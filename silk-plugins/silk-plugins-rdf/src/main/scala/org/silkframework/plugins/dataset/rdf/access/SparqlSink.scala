@@ -82,7 +82,7 @@ class SparqlSink(params: SparqlParams,
 
   }
 
-  def writeStatement(subject: String, property: String, value: String, valueType: ValueType)
+  def writeStatement(subject: String, property: String, value: String, valueType: ValueType, subjectType: ValueType)
                     (implicit userContext: UserContext): Unit = {
     if(body.isEmpty) {
       beginSparul()
@@ -91,7 +91,7 @@ class SparqlSink(params: SparqlParams,
       beginSparul()
     }
 
-    val stmtString: String = buildStatementString(subject, property, value, valueType)
+    val stmtString: String = buildStatementString(subject, property, value, valueType, subjectType)
     body.append(stmtString)
     statements += 1
   }
@@ -125,21 +125,8 @@ class SparqlSink(params: SparqlParams,
     }
   }
 
-  override def writeTriple(subject: String, predicate: String, obj: String, valueType: ValueType)
+  override def writeTriple(subject: String, predicate: String, obj: String, valueType: ValueType, subjectType: ValueType)
                           (implicit userContext: UserContext): Unit = {
-    writeStatement(subject, predicate, obj, valueType)
-  }
-
-  override def writeTriple(subject: String, predicate: String, obj: String, subjectType: ValueType, valueType: ValueType)
-                          (implicit userContext: UserContext): Unit = {
-    if(body.isEmpty) {
-      beginSparul()
-    } else if (statements + 1 > statementsPerRequest) {
-      endSparql()
-      beginSparul()
-    }
-
-    body.append(buildStatementString(subject, predicate, obj, subjectType, valueType))
-    statements += 1
+    writeStatement(subject, predicate, obj, valueType, subjectType)
   }
 }

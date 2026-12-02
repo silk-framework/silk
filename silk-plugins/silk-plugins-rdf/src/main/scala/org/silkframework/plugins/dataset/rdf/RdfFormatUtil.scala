@@ -19,12 +19,6 @@ object RdfFormatUtil {
 
   val WriterFactory = new RDFWriterFactoryRIOT()
 
-  def tripleValuesToNTriplesSyntax(subject: String,
-                                    property: String,
-                                    value: String,
-                                    valueType: ValueType): String = {
-     tripleValuesToNTriplesSyntax(subject, property, value, ValueType.URI, valueType)
-  }
 
   /**
     * Converts a [[Quad]] into a [[JenaQuad]]
@@ -114,12 +108,7 @@ object RdfFormatUtil {
   }
 
   private val model = ModelFactory.createDefaultModel()
-
-  def tripleValuesToNTriplesSyntax(subject: String,
-                                   property: String,
-                                   value: String,
-                                   subjectType: ValueType,
-                                   valueType: ValueType): String = {
+  def tripleValuesToNTriplesSyntax(subject: String, property: String, value: String, valueType: ValueType, subjectType: ValueType = ValueType.URI): String = {
     val subjectNode = subjectType match {
       case ValueType.URI =>
         NodeFactory.createURI(subject)

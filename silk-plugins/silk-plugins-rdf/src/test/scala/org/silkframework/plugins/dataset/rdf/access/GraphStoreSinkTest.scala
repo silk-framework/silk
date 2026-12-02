@@ -61,19 +61,20 @@ class GraphStoreSinkTest extends AnyFlatSpec with Matchers with ConfigTestTrait 
     dataset.getNamedModel(graph).size() mustBe 1
   }
 
-  it should "write blank node subjects as blank nodes" in {
+  it should "write a blank node that is used as subject and as object as the same node" in {
     val graph = "urn:graph:blank-node-subject"
     val dataset = DatasetFactory.createTxnMem()
     val sink = GraphStoreSink(new JenaDatasetEndpoint(dataset), graph, None, None, dropGraphOnClear = false)
     sink.init()
-    sink.writeTriple("subjectLabel", "urn:prop:p", "Leipzig", ValueType.BLANK_NODE, ValueType.STRING)
+    sink.writeTriple("urn:subj:1", "urn:prop:address", "b1", ValueType.BLANK_NODE)
+    sink.writeTriple("b1", "urn:prop:city", "Leipzig", ValueType.STRING, subjectType = ValueType.BLANK_NODE)
     sink.close()
 
-    val statements = dataset.getNamedModel(graph).listStatements().toList
-    statements.size() mustBe 1
-    statements.get(0).getSubject.isAnon mustBe true
-    statements.get(0).getPredicate.getURI mustBe "urn:prop:p"
-    statements.get(0).getObject.asLiteral().getString mustBe "Leipzig"
+    val model = dataset.getNamedModel(graph)
+    model.size() mustBe 2
+    val address = model.listObjectsOfProperty(model.createProperty("urn:prop:address")).next()
+    address.isAnon mustBe true
+    model.listSubjectsWithProperty(model.createProperty("urn:prop:city")).next() mustBe address
   }
 
   /** The properties that should be changed.

@@ -13,7 +13,7 @@ import org.silkframework.runtime.activity.UserContext
   */
 trait RdfSink {
 
-  def writeStatement(subject: String, property: String, value: String, valueType: ValueType)
+  def writeStatement(subject: String, property: String, value: String, valueType: ValueType, subjectType: ValueType = ValueType.URI)
                     (implicit userContext: UserContext): Unit
 
   def formatterOpt: Option[RdfFormatter]
@@ -51,15 +51,7 @@ trait RdfSink {
   /**
     * Returns a N-Triples formatted statement string.
     */
-  def buildStatementString(subject: String, property: String, value: String, valueType: ValueType): String = {
-    RdfFormatUtil.tripleValuesToNTriplesSyntax(subject, property, value, valueType)
-  }
-
-  def buildStatementString(subject: String,
-                           property: String,
-                           value: String,
-                           subjectType: ValueType,
-                           valueType: ValueType): String = {
-    RdfFormatUtil.tripleValuesToNTriplesSyntax(subject, property, value, subjectType, valueType)
+  def buildStatementString(subject: String, property: String, value: String, valueType: ValueType, subjectType: ValueType = ValueType.URI): String = {
+    RdfFormatUtil.tripleValuesToNTriplesSyntax(subject, property, value, valueType, subjectType)
   }
 }

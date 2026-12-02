@@ -13,15 +13,11 @@ object JenaSerializationUtil {
   /**
     * Serialize a single triple.
     *
-    * @param subject Subject URI
+    * @param subject Subject node, either a URI or a blank node
     * @param property Property URI
     * @param node A Jena [[Node]].
     * @return
     */
-  def serializeTriple(subject: String, property: String, node: Node): String = {
-    serializeTriple(NodeFactory.createURI(subject), property, node)
-  }
-
   def serializeTriple(subject: Node, property: String, node: Node): String = {
     val output = new ByteArrayOutputStream()
     val triple = JenaTriple.create(subject, NodeFactory.createURI(property), node)
