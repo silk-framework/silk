@@ -5,20 +5,18 @@ import org.scalatest.matchers.should.Matchers
 import org.silkframework.util.FileUtils._
 
 import java.io.File
-import java.nio.file.{Files, LinkOption}
+import java.nio.file.{FileSystemException, Files, LinkOption}
 
 class FileUtilsTest extends AnyFlatSpec with Matchers {
 
   behavior of "FileUtils.deleteRecursive"
 
   it should "delete a directory that contains a broken symlink" in {
-    // A dangling link is what the uv wheel cache leaves behind once its link targets have been removed.
     TestFileUtils.withTempDirectory { tempDir =>
-      val root = new File(tempDir, "uv")
-      val packageDir = new File(root, "pyjwt")
-      packageDir.mkdirs()
-      val brokenLink = new File(packageDir, "link")
-      Files.createSymbolicLink(brokenLink.toPath, new File(root, "vanished").toPath)
+      val root = new File(tempDir, "root")
+      root.mkdirs()
+      val brokenLink = new File(root, "link")
+      createSymbolicLink(brokenLink, new File(tempDir, "missing"))
       brokenLink.exists shouldBe false // follows the link, so a dangling link looks absent
 
       root.deleteRecursive()
@@ -36,7 +34,7 @@ class FileUtilsTest extends AnyFlatSpec with Matchers {
 
       val root = new File(tempDir, "root")
       root.mkdirs()
-      Files.createSymbolicLink(new File(root, "link").toPath, target.toPath)
+      createSymbolicLink(new File(root, "link"), target)
 
       root.deleteRecursive()
 
@@ -68,6 +66,16 @@ class FileUtilsTest extends AnyFlatSpec with Matchers {
 
       root.exists shouldBe true
       exists(nested) shouldBe false
+    }
+  }
+
+  /** Creates a symbolic link, or cancels the test if the system refuses, as Windows does without Developer Mode. */
+  private def createSymbolicLink(link: File, target: File): Unit = {
+    try {
+      Files.createSymbolicLink(link.toPath, target.toPath)
+    } catch {
+      case ex @ (_: FileSystemException | _: UnsupportedOperationException) =>
+        cancel(s"Cannot create symbolic links on this system: ${ex.getMessage}")
     }
   }
 
