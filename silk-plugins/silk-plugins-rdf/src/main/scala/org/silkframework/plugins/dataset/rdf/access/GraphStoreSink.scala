@@ -112,9 +112,9 @@ case class GraphStoreSink(graphStore: GraphStoreTrait,
     }
   }
 
-  override def writeStatement(subject: String, property: String, value: String, valueType: ValueType)
+  override def writeStatement(subject: String, property: String, value: String, valueType: ValueType, subjectType: ValueType)
                              (implicit userContext: UserContext): Unit = {
-    val stmtString: String = buildStatementString(subject, property, value, valueType)
+    val stmtString: String = buildStatementString(subject, property, value, valueType, subjectType)
     writeStatementString(stmtString)
     stmtCount += 1
   }
@@ -138,9 +138,9 @@ case class GraphStoreSink(graphStore: GraphStoreTrait,
     }
   }
 
-  override def writeTriple(subject: String, predicate: String, obj: String, valueType: ValueType)
+  override def writeTriple(subject: String, predicate: String, obj: String, valueType: ValueType, subjectType: ValueType)
                           (implicit userContext: UserContext): Unit = {
-    writeStatement(subject, predicate, obj, valueType)
+    writeStatement(subject, predicate, obj, valueType, subjectType)
   }
 
   override def clear(force: Boolean = false)(implicit userContext: UserContext): Unit = {
