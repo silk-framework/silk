@@ -7,5 +7,5 @@ import org.silkframework.entity.ValueType
  * Created by andreas on 12/11/15.
  */
 trait EntityFormatter extends Formatter {
-  def formatLiteralStatement(subject: String, predicate: String, value: String, valueType: ValueType): String
+  def formatLiteralStatement(subject: String, predicate: String, value: String, valueType: ValueType, subjectType: ValueType = ValueType.URI): String
 }

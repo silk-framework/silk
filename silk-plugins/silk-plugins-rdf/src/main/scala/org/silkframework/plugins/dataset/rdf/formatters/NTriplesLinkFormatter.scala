@@ -31,7 +31,7 @@ case class NTriplesLinkFormatter() extends LinkFormatter with EntityFormatter {
     }
   }
 
-  override def formatLiteralStatement(subject: String, predicate: String, value: String, valueType: ValueType): String = {
-    RdfFormatUtil.tripleValuesToNTriplesSyntax(subject, predicate, value, valueType)
+  override def formatLiteralStatement(subject: String, predicate: String, value: String, valueType: ValueType, subjectType: ValueType): String = {
+    RdfFormatUtil.tripleValuesToNTriplesSyntax(subject, predicate, value, valueType, subjectType)
   }
 }
