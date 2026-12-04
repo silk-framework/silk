@@ -119,8 +119,17 @@ object VariableWorkflowRequestUtils {
             }
         }
     }
-    val sinkConfig = datasetConfigJson(datasetId, datasetType, datasetParameters ++ datasetParametersFromQuery(QUERY_DATA_SINK_CONFIG_PREFIX), OUTPUT_FILE_RESOURCE_NAME)
+    val sinkConfig = datasetConfigJson(datasetId, datasetType, datasetParameters ++ datasetParametersFromQuery(QUERY_DATA_SINK_CONFIG_PREFIX), outputFileName(datasetId, datasetType))
     VariableDataSinkConfig(sinkConfig, mimeType)
+  }
+
+  /** The file name of the replaceable output dataset. A ZIP file is recognized by its name,
+    * so a binary file dataset keeps the suffix of its original file. */
+  private def outputFileName(datasetId: String, datasetType: String)
+                            (implicit project: Project, userContext: UserContext): String = {
+    val isZip = datasetType == BinaryFileDataset.id &&
+      originalDatasetParameters(project, datasetId, datasetType).get("file").exists(_.endsWith(".zip"))
+    if (isZip) OUTPUT_FILE_RESOURCE_NAME + ".zip" else OUTPUT_FILE_RESOURCE_NAME
   }
 
   /** Sink dataset type, fixed parameters and response mime type for a file-based dataset plugin id. */
@@ -437,7 +446,7 @@ object VariableWorkflowRequestUtils {
       }
     }
     val sinkConfigOpt: Option[VariableDataSinkConfig] = replaceableDatasets.sinks.headOption.map { datasetId =>
-      VariableDataSinkConfig(datasetConfigJson(datasetId, sinkDatasetType, fixedSinkParameters ++ sinkDatasetParameters, OUTPUT_FILE_RESOURCE_NAME), sinkMimeType)
+      VariableDataSinkConfig(datasetConfigJson(datasetId, sinkDatasetType, fixedSinkParameters ++ sinkDatasetParameters, outputFileName(datasetId, sinkDatasetType)), sinkMimeType)
     }
     val resources = resourceContent.map(c => Json.obj(INPUT_FILE_RESOURCE_NAME -> c)).getOrElse(Json.obj())
     val workflowConfig = Json.obj(
