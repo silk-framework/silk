@@ -20,7 +20,7 @@ import org.silkframework.workspace.activity.workflow.{LocalWorkflowExecutorGener
 import play.api.mvc.MultipartFormData.FilePart
 import play.api.routing.Router
 
-import java.io.{BufferedOutputStream, FileOutputStream}
+import java.io.{BufferedOutputStream, ByteArrayInputStream, FileOutputStream, InputStream}
 import java.nio.file.Files
 import java.util.zip.{ZipEntry, ZipInputStream, ZipOutputStream}
 import scala.collection.mutable
@@ -163,16 +163,22 @@ class BinaryFileDatasetTest extends AnyFlatSpec with Matchers with TestWorkspace
     workflowTask.activity[LocalWorkflowExecutorGeneratingProvenance].startBlocking()
 
     // Check result
-    outputFile.read { inputStream =>
-      Using.resource(new ZipInputStream(inputStream)) { zipStream =>
-        val foundEntries = Iterator.continually(zipStream.getNextEntry).takeWhile(_ != null).map { zipEntry =>
-          // The zipped file should contain the file name
-          scala.io.Source.fromInputStream(zipStream).mkString shouldBe zipEntry.getName
-          // Collect all file names
-          zipEntry.getName
-        }.toSeq
-        foundEntries should contain theSameElementsAs fileNames
-      }
+    outputFile.read(checkZip(_, fileNames))
+
+    // A variable workflow request returns a zip as well
+    val path = controllers.workflowApi.routes.WorkflowApi.variableWorkflowResultGet(project.id, workflowTask.id).url
+    val response = checkResponse(client.url(s"$baseUrl$path").addHttpHeaders(ACCEPT -> BinaryFileDataset.mimeType).get())
+    checkZip(new ByteArrayInputStream(response.bodyAsBytes.toArray), fileNames)
+  }
+
+  // Checks that the zip contains the given files, each of which contains its own name
+  private def checkZip(inputStream: InputStream, fileNames: Seq[String]): Unit = {
+    Using.resource(new ZipInputStream(inputStream)) { zipStream =>
+      val foundEntries = Iterator.continually(zipStream.getNextEntry).takeWhile(_ != null).map { zipEntry =>
+        scala.io.Source.fromInputStream(zipStream).mkString shouldBe zipEntry.getName
+        zipEntry.getName
+      }.toSeq
+      foundEntries should contain theSameElementsAs fileNames
     }
   }
 

@@ -279,7 +279,7 @@ class WorkflowApi @Inject()() extends InjectedController with ControllerUtilsTra
     val resultValue = activity.startBlockingAndGetValue(workflowConfig)
     mimeTypeOpt match {
       case Some(mimeType) =>
-        val outputResource = resultValue.resourceManager.get(VariableWorkflowRequestUtils.OUTPUT_FILE_RESOURCE_NAME, mustExist = true)
+        val outputResource = resultValue.variableSinkResource(mustExist = true)
         val body = outputResource.underlyingFile match {
           case Some(file) =>
             // Stream file resources
@@ -484,7 +484,7 @@ class WorkflowApi @Inject()() extends InjectedController with ControllerUtilsTra
     // Return output, if the workflow has a replaceable output dataset
     val output = activity.value()
     if(output.variableSinks.nonEmpty) {
-      val outputResource = output.resourceManager.get(VariableWorkflowRequestUtils.OUTPUT_FILE_RESOURCE_NAME, mustExist = true)
+      val outputResource = output.variableSinkResource(mustExist = true)
       Result(
         header = ResponseHeader(OK, Map.empty),
         body = HttpEntity.Strict(ByteString(outputResource.loadAsBytes), None)
