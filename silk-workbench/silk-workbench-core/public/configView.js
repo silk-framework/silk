@@ -43,14 +43,15 @@
     function updateSearch() {
         const query = search.value.trim();
         const pattern = query === "" ? null : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
-        const matchingBranches = new Set();
+        const matchingSubtrees = new Set();
         const searchExpanded = new Set();
 
         for (const { element, text } of searchItems) {
             if (highlightMatches(element, text, pattern)) {
                 const owner = element.closest(branchSelector);
-                matchingBranches.add(owner);
-                const ancestor = element.matches("summary") ? owner.parentElement.closest(branchSelector) : owner;
+                matchingSubtrees.add(owner);
+                const matchesLeafKey = element.matches("summary") && !owner.querySelector(branchSelector);
+                const ancestor = matchesLeafKey ? owner.parentElement.closest(branchSelector) : owner;
                 for (
                     let branch = ancestor;
                     branch && !searchExpanded.has(branch);
@@ -62,9 +63,14 @@
         }
 
         for (const branch of branches) {
+            const row = branch.parentElement;
+            // Branches are visited in document order, so a matching parent covers its descendants.
+            if (matchingSubtrees.size > 0 && matchingSubtrees.has(row.closest(branchSelector))) {
+                matchingSubtrees.add(branch);
+            }
             const openedForSearch = searchExpanded.has(branch);
-            const hidden = pattern !== null && !matchingBranches.has(branch) && !openedForSearch;
-            branch.parentElement.toggleAttribute("hidden", hidden);
+            const hidden = pattern !== null && !matchingSubtrees.has(branch) && !openedForSearch;
+            row.toggleAttribute("hidden", hidden);
             branch.open = expandedPaths.has(branch.dataset.configPath) || openedForSearch;
         }
     }

@@ -27,6 +27,18 @@ function renderConfigView() {
                                     <summary data-config-search>port</summary>
                                 </details>
                             </li>
+                            <li>
+                                <details data-config-path="server.tls">
+                                    <summary data-config-search>tls</summary>
+                                    <ul>
+                                        <li>
+                                            <details data-config-path="server.tls.mode">
+                                                <summary data-config-search>mode</summary>
+                                            </details>
+                                        </li>
+                                    </ul>
+                                </details>
+                            </li>
                         </ul>
                     </details>
                 </li>
@@ -40,9 +52,9 @@ function renderConfigView() {
     jest.isolateModules(() => {
         require("../../../silk-workbench/silk-workbench-core/public/configView.js");
     });
-    const [server, host, port, other] = document.querySelectorAll("details");
+    const [server, host, port, tls, tlsMode, other] = document.querySelectorAll("details");
     const input = document.getElementById("configRootSearch");
-    return { server, host, port, other, input };
+    return { server, host, port, tls, tlsMode, other, input };
 }
 
 function searchFor(input, value) {
@@ -111,6 +123,32 @@ it("keeps matching paths and their ancestors visible and restores hidden paths w
     expect(portKey).toBeVisible();
     expect(otherKey).toBeVisible();
     expect([server.open, host.open, other.open]).toEqual([true, false, true]);
+});
+
+it("opens a matching parent and lets the user browse its descendants while filtering", () => {
+    const { server, host, port, tls, tlsMode, other, input } = renderConfigView();
+    const [hostKey, portKey, tlsKey, modeKey, otherKey] = [host, port, tls, tlsMode, other].map((branch) =>
+        branch.querySelector("summary"),
+    );
+
+    searchFor(input, "server");
+    expect(hostKey).toBeVisible();
+    expect(portKey).toBeVisible();
+    expect(tlsKey).toBeVisible();
+    expect(modeKey).not.toBeVisible();
+    expect(otherKey).not.toBeVisible();
+    expect(Array.from(document.querySelectorAll("mark"), (match) => match.textContent)).toEqual(["server"]);
+
+    tlsKey.click();
+    expect(modeKey).toBeVisible();
+
+    searchFor(input, "host");
+    expect(hostKey).toBeVisible();
+    expect(tlsKey).not.toBeVisible();
+
+    fireEvent.input(input, { target: { value: "" } });
+    expect([server.open, tls.open]).toEqual([false, true]);
+    expect(otherKey).toBeVisible();
 });
 
 it("marks only matching text in keys and metadata, expands ancestors and restores saved expansion when cleared", () => {
