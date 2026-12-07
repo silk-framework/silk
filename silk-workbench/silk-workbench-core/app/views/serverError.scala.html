@@ -6,7 +6,8 @@
         showExceptionId: Boolean = true,
         showDetails: Boolean = true,
         title: Option[String] = None,
-        details: Option[String] = None)(implicit session: play.api.mvc.Session, workspaceReact: WorkspaceReact)
+        details: Option[String] = None,
+        administratorDetails: Option[String] = None)(implicit session: play.api.mvc.Session, workspaceReact: WorkspaceReact)
 
 @frame {
 
@@ -57,12 +58,20 @@
           @if(showDetails) {
           <div class="error-details-without-style eccgui-typography__contentblock" style="display: none;">
             <div class="eccgui-separation__spacing-horizontal eccgui-separation__spacing--medium"></div>
-            <h4>Details:</h4>
-            <pre class="error-details-scrollbox" style="max-height: 50vh; overflow: auto;">
-              @for(cause <- Option(exception.cause)) {
-              @stacktrace(exception.cause)
+            @administratorDetails match {
+              case Some(message) => {
+                <h4>Administrator details</h4>
+                <p>@message</p>
               }
-            </pre>
+              case None => {
+                <h4>Details:</h4>
+                <pre class="error-details-scrollbox" style="max-height: 50vh; overflow: auto;">
+                  @for(cause <- Option(exception.cause)) {
+                  @stacktrace(exception.cause)
+                  }
+                </pre>
+              }
+            }
           </div>
           }
         </div>
