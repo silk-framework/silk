@@ -26,6 +26,10 @@ independent of the request content type, and for JSON payloads additionally unde
 The provided values override the default values of the workflow's execution variables. Variables that no task of the workflow declares are accepted as well.
 Missing required execution variables are not checked by the request; a task that references an unset variable fails during the workflow execution."""
 
+  private final val variableWorkflowZipOutputNote =
+    "If the replaceable output dataset is a binary file dataset on a ZIP file and the output is requested as a binary file, " +
+      "the result is a ZIP file that contains the written files, even if only a single file is written."
+
   // Concatenated with '+' so that the value stays a compile-time constant usable in annotations.
   final val variableWorkflowResultPostDescription =
     """Executes a workflow with parameters from the request query string or form URL encoded body and waits for its completion.
@@ -36,6 +40,7 @@ Missing required execution variables are not checked by the request; a task that
 the content is the file content of the corresponding dataset, e.g. XML, CSV etc.
 Alternatively, the 'output:type' query parameter selects the output type by dataset plugin id and takes precedence over the ACCEPT header.
 If the workflow has no replaceable output dataset, both are ignored and no content is returned.
+""" + variableWorkflowZipOutputNote + """
 
 """ + variableWorkflowConfigSection + "\n\n" + variableWorkflowExecutionVariablesSection
 
@@ -56,6 +61,7 @@ Failures of the execution are reported by the activity status and by the result 
 
 **Output:** The output type of the replaceable output dataset is selected with the 'output:type' query parameter or, if it is missing, with the ACCEPT header.
 The result endpoint serves the file content of that dataset.
+""" + variableWorkflowZipOutputNote + """
 
 """ + variableWorkflowConfigSection + "\n\n" + variableWorkflowExecutionVariablesSection + "\n\n" + variableWorkflowAsyncRetentionNote
 

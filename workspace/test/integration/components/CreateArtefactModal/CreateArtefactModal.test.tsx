@@ -25,6 +25,7 @@ import {
     renderWrapper,
 } from "../../TestHelper";
 import { CreateArtefactModal } from "../../../../src/app/views/shared/modals/CreateArtefactModal/CreateArtefactModal";
+import { TemplateInputComponent } from "../../../../src/app/views/shared/modals/CreateArtefactModal/ArtefactForms/ArtefactFormParameter";
 import { act, cleanup, fireEvent, RenderResult, waitFor, within } from "@testing-library/react";
 import {
     IOverviewArtefactItemList,
@@ -461,6 +462,17 @@ describe("Task creation widget", () => {
         // Double click list item to trigger create dialog
         clickRenderedElement(items[2], 2);
         checkRequestMade(apiUrl("/core/plugins/pluginB"));
+    });
+
+    it("shows the full plugin description in the preview title", async () => {
+        const description = "Replaces input values using a mapping table from a worksheet in an uploaded workbook.";
+        const { element } = await createMockedListWrapper(undefined, {
+            ...mockArtefactListResponse,
+            pluginA: { ...mockArtefactListResponse.pluginA, description },
+        });
+        const item = findElement(element, byTestId("artefact-plugin-pluginA"));
+
+        expect(within(item).getByText(description)).toHaveAttribute("title", description);
     });
 
     it("should hide blacklisted item types from the left selection and artefact list", async () => {
@@ -1273,6 +1285,26 @@ describe("Task creation widget", () => {
             );
         });
         expect(findElement(element, "#bParam")).toHaveValue("new plugin value");
+    });
+
+    it("leaves Tab available for focus navigation in multiline template editors", async () => {
+        const onTemplateValueChange = jest.fn();
+        const { getByRole } = renderWrapper(
+            <TemplateInputComponent
+                parameterId="multiline-template"
+                initialValue="{{ variable }}"
+                onTemplateValueChange={onTemplateValueChange}
+                setValidationError={jest.fn()}
+                ignoreUnboundVariables={false}
+                multiline
+            />,
+        );
+        const editor = getByRole("combobox");
+        await act(async () => editor.focus());
+        expect(editor).toHaveFocus();
+
+        expect(fireEvent.keyDown(editor, { key: "Tab", code: "Tab", keyCode: 9 })).toBe(true);
+        expect(onTemplateValueChange).not.toHaveBeenCalled();
     });
 
     it("should use existing template values on initialization and update", async () => {

@@ -67,7 +67,15 @@ class RdfFormatUtilTest extends AnyFlatSpec with Matchers {
 
   it should "serialize triples with BlankNodeValueType" in {
     format("bla45532532532532", ValueType.BLANK_NODE) must startWith regex
-        s"""$S_P _:""" // Jena constructs new blank node ids
+        s"""$S_P _:""" // Jena encodes the given blank node label
+  }
+
+  it should "serialize a blank node subject with the same label as a blank node object" in {
+    val asSubject = RdfFormatUtil.tripleValuesToNTriplesSyntax("b1", "p", "Leipzig", ValueType.STRING, subjectType = ValueType.BLANK_NODE)
+    val asObject = format("b1", ValueType.BLANK_NODE)
+    val label = asObject.stripPrefix(s"$S_P ").stripSuffix(s" .$NL")
+    label must startWith ("_:")
+    asSubject mustBe s"""$label <p> "Leipzig" .$NL"""
   }
 
   it should "serialize triples with BooleanValueType" in {
