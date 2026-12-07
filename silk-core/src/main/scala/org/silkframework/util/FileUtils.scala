@@ -76,7 +76,11 @@ class FileUtils(file: File) {
       Option(file.listFiles()).getOrElse(Array.empty[File]).foreach(child => new FileUtils(child).deleteRecursive())
     }
 
-    if (!keepBaseFile && file.exists && !file.delete()) throw new IOException("Could not delete file " + file)
+    // file.exists follows symlinks, so a dangling link would be skipped here and keep its parent directory
+    // from being deleted. Check the link itself instead.
+    if (!keepBaseFile && Files.exists(file.toPath, LinkOption.NOFOLLOW_LINKS) && !file.delete()) {
+      throw new IOException("Could not delete file " + file)
+    }
   }
 
   /**

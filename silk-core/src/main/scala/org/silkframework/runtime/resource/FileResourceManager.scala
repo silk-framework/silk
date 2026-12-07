@@ -1,5 +1,7 @@
 package org.silkframework.runtime.resource
 
+import org.silkframework.util.FileUtils._
+
 import java.io._
 import java.nio.file.Path
 
@@ -54,15 +56,7 @@ case class FileResourceManager(baseDir: File) extends ResourceManager {
       throw ResourceAccessDeniedException("Illegal resource deletion: '" + name +
         "'. The resource base directory itself cannot be deleted.")
     }
-    def deleteRecursive(file: File): Unit = {
-      if (file.isDirectory) {
-        file.listFiles.foreach(deleteRecursive)
-      }
-      if (file.exists && !file.delete()) {
-        throw new IOException("Could not delete file " + file)
-      }
-    }
-    deleteRecursive(file)
+    file.deleteRecursive()
   }
 
   override def listChildren: List[String] = {

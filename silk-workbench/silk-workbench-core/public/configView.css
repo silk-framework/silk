@@ -1,0 +1,94 @@
+.config-tree {
+    --config-tree-indent: 24px;
+    max-height: 75vh;
+    overflow: auto;
+}
+
+.config-tree ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.config-tree summary,
+.config-tree__metadata > li {
+    --config-tree-offset: calc(var(--config-tree-depth, 0) * var(--config-tree-indent));
+    position: relative;
+    box-sizing: border-box;
+    min-block-size: 24px;
+    padding-block: 2px;
+    padding-inline-end: 8px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+}
+
+.config-tree :where(li:nth-child(even) > details > summary, .config-tree__metadata > li:nth-child(even)) {
+    background-color: rgb(0 0 0 / 6%);
+}
+
+.config-tree summary {
+    display: block;
+    padding-inline-start: calc(var(--config-tree-offset) + 52px);
+    cursor: pointer;
+}
+
+.config-tree summary::-webkit-details-marker {
+    display: none;
+}
+
+.config-tree summary:hover,
+.config-tree summary:focus {
+    background-color: #b6e8fa;
+}
+
+.config-tree summary:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+}
+
+.config-tree summary::before,
+.config-tree summary::after,
+.config-tree__metadata > li::before {
+    position: absolute;
+    content: "";
+}
+
+.config-tree summary::before {
+    inset-block-start: 8px;
+    inset-inline-start: calc(var(--config-tree-offset) + 9px);
+    inline-size: 6px;
+    block-size: 8px;
+    background-color: currentColor;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.config-tree details[open] > summary::before {
+    transform: rotate(90deg);
+}
+
+.config-tree summary::after {
+    inset-block-start: 6px;
+    inset-inline-start: calc(var(--config-tree-offset) + 30px);
+    inline-size: 14px;
+    block-size: 12px;
+    background: linear-gradient(#ac8239 34%, #d2ad64 34%);
+    clip-path: polygon(0 0, 43% 0, 58% 24%, 100% 24%, 100% 100%, 0 100%);
+}
+
+.config-tree__metadata > li {
+    padding-inline-start: calc(var(--config-tree-offset) + var(--config-tree-indent) + 52px);
+    white-space: pre-wrap;
+}
+
+.config-tree__metadata > li:not(.config-tree__metadata-value) {
+    color: #565656;
+}
+
+.config-tree__metadata > li::before {
+    inset-block-start: 6px;
+    inset-inline-start: calc(var(--config-tree-offset) + var(--config-tree-indent) + 31px);
+    inline-size: 11px;
+    block-size: 12px;
+    background: linear-gradient(225deg, #717171 30%, #9a9a9a 30%);
+    clip-path: polygon(0 0, 65% 0, 100% 33%, 100% 100%, 0 100%);
+}

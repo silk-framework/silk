@@ -1,4 +1,5 @@
 @import play.api.UsefulException
+@import java.io.{PrintWriter, StringWriter}
 
 @import config.WorkbenchConfig.WorkspaceReact
 @(exception: UsefulException,
@@ -33,52 +34,24 @@
                   </p>
                   }
                 </div>
-                <div class="eccgui-notification__actions error-details-buttons-without-style">
-                  <button type="button" class="bp5-button eccgui-button">
-                    <span class="bp5-button-text">Show details</span>
-                  </button>
-                  <button type="button" class="bp5-button eccgui-button" style="display: none;">
-                    <span class="bp5-button-text">Hide details</span>
-                  </button>
-                </div>
-                <script type="text/javascript">
-                  $(function () {
-                    $(".error-details-buttons-without-style button").click(function() {
-                      $(".error-details-without-style").slideToggle(300, function() {
-                        $(".error-details-buttons-without-style button").toggle();
-                      });
-                    });
-                  });
-                </script>
-                <div class="bp5-button-group bp5-minimal"></div>
               </div>
             </div>
           </div>
           @if(showDetails) {
-          <div class="error-details-without-style eccgui-typography__contentblock" style="display: none;">
             <div class="eccgui-separation__spacing-horizontal eccgui-separation__spacing--medium"></div>
-            <h4>Details:</h4>
-            <pre class="error-details-scrollbox" style="max-height: 50vh; overflow: auto;">
-              @for(cause <- Option(exception.cause)) {
-              @stacktrace(exception.cause)
-              }
-            </pre>
-          </div>
+            <details class="eccgui-typography__contentblock">
+              <summary>Stacktrace</summary>
+              <pre class="error-details-scrollbox" style="max-height: 50vh; overflow: auto; tab-size: 4;"><code
+                class="error-details-stacktrace">@Option(exception.cause).map(stacktrace)</code></pre>
+            </details>
           }
         </div>
       </div>
   </div>
 }
 
-@stacktrace(ex: Throwable) = {
-  <code class="error-details-stacktrace">
-  @for(el <- ex.getStackTrace) {
-    @el.toString
-  }
-  </code>
-  @if(ex.getCause != null) {
-    <strong>Cause:</strong>
-    @ex.getCause.getMessage
-    @stacktrace(ex.getCause)
-  }
+@stacktrace(ex: Throwable) = @{
+  val buffer = new StringWriter()
+  ex.printStackTrace(new PrintWriter(buffer))
+  buffer.toString.stripLineEnd
 }
