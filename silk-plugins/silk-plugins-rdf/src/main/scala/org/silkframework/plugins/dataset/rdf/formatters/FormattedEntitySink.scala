@@ -43,8 +43,8 @@ class FormattedEntitySink(resource: WritableResource, formatterFactory: => Entit
     }
   }
 
-  private def writeStatement(subject: String, predicate: String, value: String, valueType: ValueType): Unit = {
-    writer.write(formatter.formatLiteralStatement(subject, predicate, value, valueType))
+  private def writeStatement(subject: String, predicate: String, value: String, valueType: ValueType, subjectType: ValueType = ValueType.URI): Unit = {
+    writer.write(formatter.formatLiteralStatement(subject, predicate, value, valueType, subjectType))
   }
 
   override def closeTable()(implicit userContext: UserContext): Unit = {}
@@ -65,9 +65,9 @@ class FormattedEntitySink(resource: WritableResource, formatterFactory: => Entit
     openTable(typeUri = "", properties = Seq())
   }
 
-  override def writeTriple(subject: String, predicate: String, value: String, valueType: ValueType)
+  override def writeTriple(subject: String, predicate: String, value: String, valueType: ValueType, subjectType: ValueType)
                           (implicit userContext: UserContext): Unit = {
-    writeStatement(subject, predicate, value, valueType)
+    writeStatement(subject, predicate, value, valueType, subjectType)
   }
 
   /**
