@@ -9,6 +9,8 @@ export interface ISearchInputProps {
     onEnter();
     filterValue?: string;
     onClearanceHandler?();
+    /** Accessible name for the clear button when a search needs a more specific name. */
+    clearButtonAriaLabel?: string;
     // The message that is shown when the search input is empty
     emptySearchInputMessage?: string;
     // Gives the search input the focus if true
@@ -63,5 +65,7 @@ const SearchInput = ({
 };
 
 const areEqual = (p: ISearchInputProps, n: ISearchInputProps) =>
-    p.filterValue === n.filterValue && p.emptySearchInputMessage === n.emptySearchInputMessage;
+    p.filterValue === n.filterValue &&
+    p.emptySearchInputMessage === n.emptySearchInputMessage &&
+    p.clearButtonAriaLabel === n.clearButtonAriaLabel;
 export default memo<ISearchInputProps>(SearchInput, areEqual);

@@ -788,15 +788,18 @@ class AutoCompletionApi @Inject() () extends InjectedController with UserContext
           "type" -> propertyType,
           "graph" -> vocab.info.uri // FIXME: Currently the vocab URI and graph URI are the same. This might change in the future.
         )
-        if(prop.propertyType == ObjectPropertyType && prop.range.isDefined) {
-          val rangeInfo = prop.range.get.info
-          var rangeObj = Json.obj(
-            "uri" -> rangeInfo.uri
-          )
-          rangeInfo.label.foreach { label =>
-            rangeObj = rangeObj + ("label" -> JsString(label))
+        if(prop.propertyType == ObjectPropertyType) {
+          for {
+            (field, classOption) <- Seq("range" -> prop.range, "domain" -> prop.domain)
+            vocabularyClass <- classOption
+          } {
+            val info = vocabularyClass.info
+            var classJson = Json.obj("uri" -> info.uri)
+            info.label.foreach { label =>
+              classJson = classJson + ("label" -> JsString(label))
+            }
+            extra = extra + (field -> classJson)
           }
-          extra = extra + ("range" -> rangeObj)
         }
         Completion(
           value = if(fullUris) prop.info.uri else prefixes.shorten(prop.info.uri),

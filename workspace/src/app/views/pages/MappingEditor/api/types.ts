@@ -22,10 +22,9 @@ export interface TargetPropertyAutoCompletion extends AutoCompletionBase {
         type: "object" | "value";
         graph?: string;
         /** In case of an object property optionally the class info of the range. */
-        range?: {
-            uri: string;
-            label?: string;
-        };
+        range?: Pick<GenericInfo, "uri" | "label">;
+        /** In case of an object property optionally the class info of the domain. */
+        domain?: Pick<GenericInfo, "uri" | "label">;
     };
 }
 
