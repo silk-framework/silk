@@ -2,13 +2,13 @@ package org.silkframework.workbench.workflow
 
 import controllers.util.ProjectUtils.{createDatasets, createInMemoryResourceManagerForResources, getProject}
 import controllers.workflowApi.variableWorkflow.VariableWorkflowRequestUtils
-import org.silkframework.dataset.{Dataset, DatasetPluginAutoConfigurable}
+import org.silkframework.dataset.{Dataset, DatasetPluginAutoConfigurable, ResourceBasedDataset}
 import org.silkframework.runtime.activity.{Activity, ActivityContext, UserContext}
 import org.silkframework.runtime.plugin.annotations.{Param, Plugin}
 import org.silkframework.runtime.plugin.types.MultilineStringParameter
 import org.silkframework.runtime.plugin.{PluginContext, PluginObjectParameterNoSchemaAndSerialization, TaskResolver}
 import org.silkframework.runtime.templating.{TemplateVariablesParameter, TemplateVariables}
-import org.silkframework.runtime.resource.ResourceManager
+import org.silkframework.runtime.resource.{ResourceManager, WritableResource}
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext, XmlFormat}
 import org.silkframework.serialization.json.WriteOnlyJsonFormat
 import org.silkframework.workbench.utils.UnsupportedMediaTypeException
@@ -204,7 +204,16 @@ class WorkflowWithPayloadExecutor(task: ProjectTask[Workflow], config: WorkflowW
 
 case class WorkflowOutput(dataSinks: Map[String, Dataset], variableSinks: Seq[String], resourceManager: ResourceManager,
                           report: Option[WorkflowExecutionReport] = None,
-                          reportId: Option[ReportIdentifier] = None)
+                          reportId: Option[ReportIdentifier] = None) {
+
+  /** The file that the replaceable output dataset writes to. */
+  def variableSinkResource(mustExist: Boolean = false): WritableResource = {
+    val fileName = variableSinks.headOption.flatMap(dataSinks.get)
+      .collect { case dataset: ResourceBasedDataset => dataset.file.name }
+      .getOrElse(VariableWorkflowRequestUtils.OUTPUT_FILE_RESOURCE_NAME)
+    resourceManager.get(fileName, mustExist)
+  }
+}
 
 object WorkflowOutput {
 

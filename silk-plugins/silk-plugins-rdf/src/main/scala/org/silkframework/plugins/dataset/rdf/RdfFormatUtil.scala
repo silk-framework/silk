@@ -108,9 +108,17 @@ object RdfFormatUtil {
   }
 
   private val model = ModelFactory.createDefaultModel()
-  def tripleValuesToNTriplesSyntax(subject: String, property: String, value: String, valueType: ValueType): String = {
+  def tripleValuesToNTriplesSyntax(subject: String, property: String, value: String, valueType: ValueType, subjectType: ValueType = ValueType.URI): String = {
+    val subjectNode = subjectType match {
+      case ValueType.URI =>
+        NodeFactory.createURI(subject)
+      case ValueType.BLANK_NODE =>
+        NodeFactory.createBlankNode(subject)
+      case _ =>
+        throw new IllegalArgumentException(s"Invalid RDF subject type '${subjectType.label}'. Expected URI or BlankNode.")
+    }
     val objNode = resolveObjectValue(value, valueType)
-    val tripleString = JenaSerializationUtil.serializeTriple(subject, property, objNode)
+    val tripleString = JenaSerializationUtil.serializeTriple(subjectNode, property, objNode)
     valueType match {
       case CustomValueType(typeUri) if ValueType.URI.validate(typeUri) =>
         val cutLine = tripleString.dropRight(3) // Hack, since Jena does not provide any way to use arbitrary types without implementing a custom type
