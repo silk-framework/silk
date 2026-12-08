@@ -111,7 +111,7 @@ class SilkErrorHandler (env: Environment,
   }
 
   // Return the error page
-  private def errorPage(request: RequestHeader, exception: UsefulException) = {
+  protected def errorPage(request: RequestHeader, exception: UsefulException): Future[Result] = {
     exception.cause match {
       case _: ServiceUnavailableException =>
         Future.successful(ServiceUnavailable(
