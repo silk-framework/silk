@@ -348,7 +348,7 @@
                 "ctrl": "^Ctrl",
                 "cmd": "⌘Command",
                 "shift": "⇧Shift",
-                "backspace": "←Backpace",
+                "backspace": "←Backspace",
                 "alt": "⌥Option/Alt",
                 "mouse select": "mouse select"
             }
