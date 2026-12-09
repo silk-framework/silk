@@ -258,7 +258,6 @@ const prepareObjectMappingPayload = (data) => {
             },
             isAttribute: data.isAttribute,
         },
-        sourcePath: data.sourceProperty ? handleCreatedSelectBoxValue(data, "sourceProperty") : "",
         rules: {
             uriRule: data.pattern
                 ? {
@@ -273,6 +272,11 @@ const prepareObjectMappingPayload = (data) => {
         },
     };
 
+    // The root rule has no source path
+    if (data.type !== MAPPING_RULE_TYPE_ROOT) {
+        payload.sourcePath = data.sourceProperty ? handleCreatedSelectBoxValue(data, "sourceProperty") : "";
+    }
+
     if (!data.id) {
         payload.type = MAPPING_RULE_TYPE_OBJECT;
         payload.rules.propertyRules = [];
@@ -282,10 +286,7 @@ const prepareObjectMappingPayload = (data) => {
 };
 
 const generateRule = (rule, parentId) =>
-    createGeneratedMappingAsync({
-        ...rule,
-        parentId,
-    }).catch((e) => Rx.Observable.return({ error: e, rule }));
+    createGeneratedMappingAsync(rule, parentId).catch((e) => Rx.Observable.return({ error: e, rule }));
 
 const createGeneratedRules = ({ rules, parentId }) =>
     Rx.Observable.from(rules)
@@ -647,12 +648,13 @@ export const createMappingAsync = (data, isObject = false) => {
     return editMappingRule(payload, data.id, data.parentId || rootId);
 };
 
-export const updateObjectMappingAsync = (data) => {
-    return editMappingRule(data, data.id, data.parentId || rootId);
+/** Updates the given attributes of a rule, a null removes an attribute. */
+export const updateRuleAsync = (ruleId: string, patch: object) => {
+    return editMappingRule(patch, ruleId, undefined);
 };
 
-export const createGeneratedMappingAsync = (data) => {
-    return editMappingRule(data, false, data.parentId || rootId);
+export const createGeneratedMappingAsync = (rule, parentId) => {
+    return editMappingRule(rule, false, parentId || rootId);
 };
 
 export const ruleRemoveAsync = (id) => {

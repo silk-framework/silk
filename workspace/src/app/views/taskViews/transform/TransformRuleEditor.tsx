@@ -166,9 +166,10 @@ export const TransformRuleEditor = ({
                         })),
                     };
                 }
+                // The source paths are derived by the backend
+                const { sourcePaths, ...ruleAttributes } = originalRule;
                 const rule: IComplexMappingRule = {
-                    ...originalRule,
-                    sourcePaths: [],
+                    ...ruleAttributes,
                     operator: ruleUtils.convertRuleOperatorNodeToValueInput(rootNodes[0], operatorNodeMap),
                     layout: ruleUtils.ruleLayout(ruleOperatorNodes),
                     uiAnnotations: {
