@@ -132,10 +132,6 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     NodePosition(3, 6, 20, 24)
   )
 
-  "StickyNote" should "serialize to and from JSON" in {
-    testSerialization(stickyNote)
-  }
-
   "UiAnnotations" should "serialize to and from JSON" in {
     testSerialization(UiAnnotations(Seq(stickyNote, stickyNote.copy(id = "other Id"))))
   }
@@ -731,6 +727,41 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     val transform = JsonSerialization.fromJson[Input](json).asInstanceOf[TransformInput]
     transform.transformer shouldBe ConstantTransformer("valueFromVariable")
     JsonSerialization.toJson[Input](transform) shouldBe json ++ Json.obj("parameters" -> Json.obj("value" -> "valueFromVariable"))
+  }
+
+  "Layout and annotation JSON" should "omit an absent width and height and read them as null" in {
+    val layout = RuleLayout(Map("a" -> NodePosition(1, 2)))
+    JsonSerialization.toJson(layout) shouldBe Json.parse("""{"nodePositions": {"a": {"x": 1, "y": 2}}}""")
+    val withNulls = Json.parse("""{"nodePositions": {"a": {"x": 1, "y": 2, "width": null, "height": null}}}""")
+    JsonSerialization.fromJson[RuleLayout](withNulls) shouldBe layout
+  }
+
+  it should "accept integers only" in {
+    def errorOf(position: String): String = {
+      val json = Json.parse(s"""{"nodePositions": {"a": $position}}""")
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[RuleLayout](json)).getMessage
+    }
+    errorOf("""{"x": 1.5, "y": 2}""") shouldBe "The layout JSON is invalid. At 'nodePositions.a.x': attribute must be an integer"
+    errorOf("""{"x": 1, "y": 2, "width": 10.2}""") should include ("At 'nodePositions.a.width': attribute must be an integer")
+    errorOf("""{"x": "1", "y": 2}""") should include ("At 'nodePositions.a.x': attribute must be a number")
+    JsonSerialization.fromJson[RuleLayout](Json.parse("""{"nodePositions": {"a": {"x": 1.0, "y": 2}}}""")) shouldBe RuleLayout(Map("a" -> NodePosition(1, 2)))
+  }
+
+  it should "no longer read the legacy forms" in {
+    a[BadUserInputException] should be thrownBy JsonSerialization.fromJson[RuleLayout](Json.parse("""{"nodePositions": {"a": [1, 2]}}"""))
+    val legacyNote = Json.parse("""{"stickyNotes": [{"id": "note", "content": "text", "color": "#fff", "position": [1, 2], "dimension": [3, 4]}]}""")
+    a[BadUserInputException] should be thrownBy JsonSerialization.fromJson[UiAnnotations](legacyNote)
+  }
+
+  it should "name the JSON path of an error inside a rule" in {
+    def errorOf(fields: (String, Json.JsValueWrapper)*): String = {
+      val json = complexRuleJson(Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name")) ++ Json.obj(fields: _*)
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](json)).getMessage
+    }
+    errorOf("layout" -> Json.parse("""{"nodePositions": {"p": {"x": 1}}}""")) should include ("At 'layout.nodePositions.p.y': attribute is missing")
+    val note = """{"id": "note", "content": "text", "color": "#fff", "position": {"x": 1, "y": 2.5}}"""
+    errorOf("uiAnnotations" -> Json.parse(s"""{"stickyNotes": [$note]}""")) should include (
+      "At 'uiAnnotations.stickyNotes[0].position.y': attribute must be an integer")
   }
 
   def testSerialization[T](obj: T)(implicit format: JsonFormat[T]): Unit = {

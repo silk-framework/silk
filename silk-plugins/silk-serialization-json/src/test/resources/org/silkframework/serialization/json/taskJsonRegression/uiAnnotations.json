@@ -1,0 +1,21 @@
+{
+  "stickyNotes" : [ {
+    "id" : "sized",
+    "content" : "content with\nnew\n\nlines",
+    "color" : "#fff",
+    "position" : {
+      "x" : 3,
+      "y" : 6,
+      "width" : 20,
+      "height" : 24
+    }
+  }, {
+    "id" : "unsized",
+    "content" : "other",
+    "color" : "#000",
+    "position" : {
+      "x" : 7,
+      "y" : 8
+    }
+  } ]
+}

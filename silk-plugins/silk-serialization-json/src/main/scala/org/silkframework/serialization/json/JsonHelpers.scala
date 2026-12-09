@@ -247,6 +247,8 @@ object JsonHelpers {
       case "error.expected.jsstring" => "attribute must be a string"
       case "error.expected.jsarray" => "attribute must be an array"
       case "error.expected.jsboolean" => "attribute must be a boolean"
+      case "error.expected.jsnumber" => "attribute must be a number"
+      case "error.expected.int" => "attribute must be an integer"
       case other => other
     }
   }

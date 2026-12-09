@@ -264,10 +264,10 @@ case class ComplexRuleDto(@Schema(description = "The rule identifier. Generated 
                           sourcePaths: Option[Seq[String]],
                           @Schema(description = "Label and description.", requiredMode = RequiredMode.NOT_REQUIRED, implementation = classOf[MetaDataPlain])
                           metadata: Option[MetaDataPlain],
-                          @Schema(description = "The positions of the operators in the rule editor.", requiredMode = RequiredMode.NOT_REQUIRED, `type` = "object")
-                          layout: Option[JsObject],
-                          @Schema(description = "Annotations of the rule editor, such as sticky notes.", requiredMode = RequiredMode.NOT_REQUIRED, `type` = "object")
-                          uiAnnotations: Option[JsObject],
+                          @Schema(description = "The positions of the operators in the rule editor.", requiredMode = RequiredMode.NOT_REQUIRED, implementation = classOf[RuleLayoutDto])
+                          layout: Option[RuleLayoutDto],
+                          @Schema(description = "Annotations of the rule editor, such as sticky notes.", requiredMode = RequiredMode.NOT_REQUIRED, implementation = classOf[UiAnnotationsDto])
+                          uiAnnotations: Option[UiAnnotationsDto],
                           @Schema(description = "The target property.", requiredMode = RequiredMode.REQUIRED)
                           mappingTarget: MappingTargetDto) extends TransformRuleDto
 
@@ -285,8 +285,8 @@ object ComplexRuleDto {
     (__ \ ID).readNullable[String] and
     (__ \ OPERATOR).read[InputDto] and
     (__ \ METADATA).readNullable[MetaDataPlain] and
-    (__ \ LAYOUT).readNullable[JsObject] and
-    (__ \ UI_ANNOTATIONS).readNullable[JsObject] and
+    (__ \ LAYOUT).readNullable[RuleLayoutDto] and
+    (__ \ UI_ANNOTATIONS).readNullable[UiAnnotationsDto] and
     targetReads
   )((id, operator, metadata, layout, uiAnnotations, target) => ComplexRuleDto(id, operator, None, metadata, layout, uiAnnotations, target)))
 
@@ -300,8 +300,8 @@ object ComplexRuleDto {
       operator = InputDto.read(dto.operator),
       target = Some(mappingTarget),
       metaData = metaData(dto),
-      layout = dto.layout.map(fromJson[RuleLayout]).getOrElse(RuleLayout()),
-      uiAnnotations = dto.uiAnnotations.map(fromJson[UiAnnotations]).getOrElse(UiAnnotations())
+      layout = dto.layout.map(RuleLayoutDto.read).getOrElse(RuleLayout()),
+      uiAnnotations = dto.uiAnnotations.map(UiAnnotationsDto.read).getOrElse(UiAnnotations())
     )
   }
 
@@ -312,8 +312,8 @@ object ComplexRuleDto {
       operator = InputDto.write(rule.operator),
       sourcePaths = Some(rule.sourcePaths.map(_.toUntypedPath.serialize()(writeContext.prefixes))),
       metadata = metaDataDto(rule),
-      layout = Some(toJson(rule.layout).as[JsObject]),
-      uiAnnotations = Some(toJson(rule.uiAnnotations).as[JsObject]),
+      layout = Some(RuleLayoutDto.write(rule.layout)),
+      uiAnnotations = Some(UiAnnotationsDto.write(rule.uiAnnotations)),
       mappingTarget = MappingTargetDto.write(target)
     )
   }
@@ -431,18 +431,18 @@ case class ComplexUriRuleDto(@Schema(description = "The rule identifier. Default
                              operator: InputDto,
                              @Schema(description = "Label and description.", requiredMode = RequiredMode.NOT_REQUIRED, implementation = classOf[MetaDataPlain])
                              metadata: Option[MetaDataPlain],
-                             @Schema(description = "The positions of the operators in the rule editor.", requiredMode = RequiredMode.NOT_REQUIRED, `type` = "object")
-                             layout: Option[JsObject],
-                             @Schema(description = "Annotations of the rule editor, such as sticky notes.", requiredMode = RequiredMode.NOT_REQUIRED, `type` = "object")
-                             uiAnnotations: Option[JsObject]) extends UriRuleDto
+                             @Schema(description = "The positions of the operators in the rule editor.", requiredMode = RequiredMode.NOT_REQUIRED, implementation = classOf[RuleLayoutDto])
+                             layout: Option[RuleLayoutDto],
+                             @Schema(description = "Annotations of the rule editor, such as sticky notes.", requiredMode = RequiredMode.NOT_REQUIRED, implementation = classOf[UiAnnotationsDto])
+                             uiAnnotations: Option[UiAnnotationsDto]) extends UriRuleDto
 
 object ComplexUriRuleDto {
   implicit lazy val reads: Reads[ComplexUriRuleDto] = typedReads(TransformRuleDto.COMPLEX_URI)((
     (__ \ ID).readNullable[String] and
     (__ \ OPERATOR).read[InputDto] and
     (__ \ METADATA).readNullable[MetaDataPlain] and
-    (__ \ LAYOUT).readNullable[JsObject] and
-    (__ \ UI_ANNOTATIONS).readNullable[JsObject]
+    (__ \ LAYOUT).readNullable[RuleLayoutDto] and
+    (__ \ UI_ANNOTATIONS).readNullable[UiAnnotationsDto]
   )(ComplexUriRuleDto.apply _))
 
   implicit lazy val writes: OWrites[ComplexUriRuleDto] = typedWrites(TransformRuleDto.COMPLEX_URI)(Json.writes[ComplexUriRuleDto])
@@ -452,8 +452,8 @@ object ComplexUriRuleDto {
       id = identifier(dto.id, "uri"),
       operator = InputDto.read(dto.operator),
       metaData = metaData(dto),
-      layout = dto.layout.map(fromJson[RuleLayout]).getOrElse(RuleLayout()),
-      uiAnnotations = dto.uiAnnotations.map(fromJson[UiAnnotations]).getOrElse(UiAnnotations())
+      layout = dto.layout.map(RuleLayoutDto.read).getOrElse(RuleLayout()),
+      uiAnnotations = dto.uiAnnotations.map(UiAnnotationsDto.read).getOrElse(UiAnnotations())
     )
   }
 
@@ -463,8 +463,8 @@ object ComplexUriRuleDto {
       id = Some(rule.id),
       operator = InputDto.write(rule.operator),
       metadata = metaDataDto(rule),
-      layout = Some(toJson(rule.layout).as[JsObject]),
-      uiAnnotations = Some(toJson(rule.uiAnnotations).as[JsObject])
+      layout = Some(RuleLayoutDto.write(rule.layout)),
+      uiAnnotations = Some(UiAnnotationsDto.write(rule.uiAnnotations))
     )
   }
 }

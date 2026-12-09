@@ -26,7 +26,7 @@ import org.silkframework.serialization.json.MetaDataSerializers._
 import org.silkframework.serialization.json.PluginSerializers.{ParameterValuesJsonFormat, PluginJsonFormat}
 import org.silkframework.util.{DPair, Identifier, IdentifierUtils, Uri}
 import org.silkframework.workspace.activity.transform.{CachedEntitySchemata, VocabularyCacheValue}
-import org.silkframework.workspace.annotation.{StickyNote, UiAnnotations}
+import org.silkframework.workspace.annotation.UiAnnotations
 import org.silkframework.workspace.{LoadedTask, TaskLoadingError}
 import play.api.libs.json._
 
@@ -85,54 +85,9 @@ object JsonSerializers {
   final val LAYOUT = "layout"
   final val UI_ANNOTATIONS = "uiAnnotations"
 
-
-  /** Sticky note */
-  implicit object StickyNoteJsonFormat extends JsonFormat[StickyNote] {
-    final val CONTENT = "content"
-    final val COLOR = "color"
-    final val POSITION = "position"
-    final val DIMENSION = "dimension"
-
-    override def read(json: JsValue)(implicit readContext: ReadContext): StickyNote = {
-      val id = stringValue(json, ID)
-      val content = stringValue(json, CONTENT)
-      val color = stringValue(json, COLOR)
-      val positionObject = mustBeDefined(json, POSITION)
-      var position = NodePositionJsonFormat.read(positionObject)
-      // For backward compatibility
-      if(positionObject.isInstanceOf[JsArray]) {
-        optionalValue(json, DIMENSION).map(fromJsonValidated[(Double, Double)]).foreach { case (width, height) =>
-          position = position.copy(width = Some(width.toInt), height = Some(height.toInt))
-        }
-      }
-      StickyNote(id, content, color, position)
-    }
-
-    override def write(stickyNote: StickyNote)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        ID -> stickyNote.id,
-        CONTENT -> stickyNote.content,
-        COLOR -> stickyNote.color,
-        POSITION -> NodePositionJsonFormat.write(stickyNote.position)
-      )
-    }
-  }
-
-  implicit object UiAnnotationsJsonFormat extends JsonFormat[UiAnnotations] {
-    final val STICKY_NOTES = "stickyNotes"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): UiAnnotations = {
-      val stickyNotesJson = arrayValue(value, STICKY_NOTES)
-      val stickyNotes = stickyNotesJson.value.map(value => fromJson[StickyNote](value)).toIndexedSeq
-      UiAnnotations(stickyNotes)
-    }
-
-    override def write(value: UiAnnotations)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        STICKY_NOTES -> JsArray(value.stickyNotes.map(toJson[StickyNote]))
-      )
-    }
-  }
+  // Layout and annotations of the editors: the structure and the conversion are found in the DTO companions.
+  implicit object RuleLayoutJsonFormat extends DtoJsonFormat[RuleLayout, RuleLayoutDto](RuleLayoutDto)
+  implicit object UiAnnotationsJsonFormat extends DtoJsonFormat[UiAnnotations, UiAnnotationsDto](UiAnnotationsDto)
 
   /**
     * JSON format for [[TemplateVariablesParameter]].
@@ -256,50 +211,6 @@ object JsonSerializers {
   implicit object MappingRulesJsonFormat extends DtoJsonFormat[MappingRules, MappingRulesDto](MappingRulesDto)
   implicit object RootMappingRuleJsonFormat extends DtoJsonFormat[RootMappingRule, RootRuleDto](RootRuleDto)
   implicit object TransformRuleJsonFormat extends DtoJsonFormat[TransformRule, TransformRuleDto](TransformRuleDto)
-
-  implicit object NodePositionJsonFormat extends JsonFormat[NodePosition] {
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): NodePosition = {
-      value match {
-        case node: JsObject =>
-          NodePosition(
-            x = numberValue(node , "x").toInt,
-            y = numberValue(node, "y").toInt,
-            width = numberValueOption(node, "width").map(_.toInt),
-            height = numberValueOption(node, "height").map(_.toInt)
-          )
-        case JsArray(IndexedSeq(JsNumber(x), JsNumber(y)))  =>
-          NodePosition(x.toInt, y.toInt)
-        case _ =>
-          throw JsonParseException("Invalid node position (must either be an array with two integers or an object): " + value)
-      }
-    }
-
-    override def write(value: NodePosition)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        "x" -> value.x,
-        "y" -> value.y,
-        "width" -> value.width,
-        "height" -> value.height
-      )
-    }
-  }
-
-  /** Rule layout */
-  implicit object RuleLayoutJsonFormat extends JsonFormat[RuleLayout] {
-    final val NODE_POSITIONS = "nodePositions"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): RuleLayout = {
-      val nodePositions = objectValue(value, NODE_POSITIONS).value.view.mapValues(NodePositionJsonFormat.read).toMap
-      RuleLayout(nodePositions)
-    }
-
-    override def write(value: RuleLayout)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        NODE_POSITIONS -> JsObject(value.nodePositions.view.mapValues(NodePositionJsonFormat.write).toSeq)
-      )
-    }
-  }
 
   /**
     * Dataset selection.

@@ -21,14 +21,11 @@
       "lowerCase" : {
         "x" : 10,
         "y" : 20,
-        "width" : 120,
-        "height" : null
+        "width" : 120
       },
       "namePath" : {
         "x" : 1,
-        "y" : 2,
-        "width" : null,
-        "height" : null
+        "y" : 2
       }
     }
   },
