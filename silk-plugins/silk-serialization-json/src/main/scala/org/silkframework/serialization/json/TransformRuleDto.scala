@@ -8,7 +8,7 @@ import org.silkframework.rule._
 import org.silkframework.rule.util.UriPatternParser
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext}
 import org.silkframework.runtime.validation.ValidationException
-import org.silkframework.serialization.json.JsonHelpers.{failAt, identifier, silkPath, typedReads, typedWrites}
+import org.silkframework.serialization.json.JsonHelpers.{attributesOf, failAt, identifier, silkPath, typedReads, typedWrites}
 import org.silkframework.serialization.json.JsonSerializers._
 import org.silkframework.serialization.json.MetaDataSerializers.{MetaDataPlain, metaDataFormat}
 import org.silkframework.serialization.json.TransformRuleDto.{MAPPING_TARGET, RULES, SOURCE_PATH, metaData, metaDataDto}
@@ -59,6 +59,17 @@ object TransformRuleDto extends JsonCompanion[TransformRule, TransformRuleDto] {
   private[json] final val COMPLEX_URI = "complexUri"
 
   private val ruleTypes = Seq(ROOT, TYPE_RULE, PATTERN_URI, COMPLEX_URI, DIRECT, OBJECT, COMPLEX)
+
+  /** The attributes of each rule type. */
+  private[json] lazy val attributes: Map[String, Set[String]] = Map(
+    ROOT -> attributesOf[RootRuleDto],
+    OBJECT -> attributesOf[ObjectRuleDto],
+    DIRECT -> attributesOf[DirectRuleDto],
+    COMPLEX -> attributesOf[ComplexRuleDto],
+    TYPE_RULE -> attributesOf[TypeRuleDto],
+    PATTERN_URI -> attributesOf[PatternUriRuleDto],
+    COMPLEX_URI -> attributesOf[ComplexUriRuleDto]
+  ).view.mapValues(_ + TYPE).toMap
 
   lazy val reads: Reads[TransformRuleDto] = (__ \ TYPE).read[String].flatMap[TransformRuleDto] {
     case ROOT => RootRuleDto.reads.widen

@@ -9,6 +9,8 @@ import org.silkframework.runtime.validation.{BadUserInputException, ValidationEx
 import org.silkframework.util.Identifier
 import play.api.libs.json._
 
+import scala.reflect.ClassTag
+
 /**
   * Helper methods for handling (Play) JSON.
   */
@@ -222,6 +224,11 @@ object JsonHelpers {
         }
         throw BadUserInputException(s"The $name JSON is invalid. " + errorStrings.mkString("; "))
     }
+  }
+
+  /** The JSON attributes of a DTO, which are the fields of its case class. */
+  private[json] def attributesOf[T](implicit classTag: ClassTag[T]): Set[String] = {
+    classTag.runtimeClass.getDeclaredFields.map(_.getName).toSet
   }
 
   /** Reads of a DTO of a fixed type: 'type' may be omitted, but must not name another type. */
