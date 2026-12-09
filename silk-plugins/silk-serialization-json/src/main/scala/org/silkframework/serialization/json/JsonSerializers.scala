@@ -11,7 +11,6 @@ import org.silkframework.rule._
 import org.silkframework.rule.evaluation.ReferenceLinks
 import org.silkframework.rule.input._
 import org.silkframework.rule.similarity._
-import org.silkframework.rule.util.UriPatternParser
 import org.silkframework.rule.vocab.{GenericInfo, Vocabulary, VocabularyClass, VocabularyProperty}
 import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.templating.{TemplateVariables, TemplateVariablesParameter}
@@ -21,7 +20,6 @@ import org.silkframework.runtime.validation.{BadUserInputException, TaskValidati
 import org.silkframework.serialization.json.EntitySerializers.EntitySchemaJsonFormat
 import org.silkframework.serialization.json.InputJsonSerializer._
 import org.silkframework.serialization.json.JsonHelpers._
-import org.silkframework.serialization.json.JsonSerializers.ObjectMappingJsonFormat.MAPPING_TARGET
 import org.silkframework.serialization.json.JsonSerializers._
 import org.silkframework.serialization.json.LinkingSerializers._
 import org.silkframework.serialization.json.MetaDataSerializers._
@@ -35,6 +33,26 @@ import play.api.libs.json._
 import scala.reflect.ClassTag
 import scala.util.control.NonFatal
 import scala.util.{Failure, Try}
+
+object InputJsonSerializer {
+  final val PATH_INPUT: String ="pathInput"
+  final val TRANSFORM_INPUT: String = "transformInput"
+  final val INPUT_PORT_INPUT: String = "inputPortInput"
+  final val RULE_BLOCK_INPUT: String = "ruleBlockInput"
+
+  /** Operator tree: the structure and the conversion are found in the DTO companions. */
+  implicit object InputJsonFormat extends DtoJsonFormat[Input, InputDto](InputDto)
+
+  implicit object CachedEntitySchemataJsonFormat extends WriteOnlyJsonFormat[CachedEntitySchemata] {
+
+    override def write(value: CachedEntitySchemata)(implicit writeContext: WriteContext[JsValue]): JsValue = {
+      Json.obj(
+        "configured" -> EntitySchemaJsonFormat.write(value.configuredSchema),
+        "untyped" -> value.untypedSchema.map(EntitySchemaJsonFormat.write)
+      )
+    }
+  }
+}
 
 /**
   * Serializers for JSON.
@@ -223,135 +241,6 @@ object JsonSerializers {
     }
   }
 
-  /**
-    * PathInput
-    */
-  implicit object PathInputJsonFormat extends JsonFormat[PathInput] {
-    final val PATH = "path"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): PathInput = {
-      val id = stringValue(value, ID)
-      val pathStr = stringValue(value, PATH)
-      PathInput(id, silkPath(id, pathStr))
-    }
-
-    override def write(value: PathInput)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      JsObject(
-        Seq(
-          TYPE -> JsString(PATH_INPUT),
-          ID -> JsString(value.id.toString),
-          PATH -> JsString(value.path.serialize()(writeContext.prefixes))
-        )
-      )
-    }
-  }
-
-  /**
-    * Input Port Input
-    */
-  implicit object InputPortInputJsonFormat extends JsonFormat[InputPortInput] {
-    final val PORT_ID = "portId"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): InputPortInput = {
-      InputPortInput(
-        id = Identifier(stringValue(value, ID)),
-        portId = Identifier(stringValue(value, PORT_ID))
-      )
-    }
-
-    override def write(value: InputPortInput)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      JsObject(
-        Seq(
-          TYPE -> JsString(INPUT_PORT_INPUT),
-          ID -> JsString(value.id.toString),
-          PORT_ID -> JsString(value.portId.toString)
-        )
-      )
-    }
-  }
-
-  /**
-    * Transform Input
-    */
-  implicit object TransformInputJsonFormat extends JsonFormat[TransformInput] {
-    final val INPUTS = "inputs"
-    final val FUNCTION = "function"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): TransformInput = {
-      val id = stringValue(value, ID)
-      val inputs = mustBeJsArray(mustBeDefined(value, INPUTS)) { jsArray =>
-        jsArray.value.map(fromJson[Input](_)(InputJsonSerializer.InputJsonFormat, readContext))
-      }
-      try {
-        val transformerPluginId = stringValue(value, FUNCTION)
-        val transformer = Transformer(PluginBackwardCompatibility.transformerIdMapping.getOrElse(transformerPluginId, transformerPluginId), ParameterValuesJsonFormat.read(value))
-        TransformInput(id, transformer, inputs.toIndexedSeq)
-      } catch {
-        case ex: Exception => throw new ValidationException(ex.getMessage, id, "Transformation")
-      }
-    }
-
-    override def write(value: TransformInput)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      JsObject(
-        Seq(
-          TYPE -> JsString(TRANSFORM_INPUT),
-          ID -> JsString(value.id),
-          FUNCTION -> JsString(value.transformer.pluginSpec.id),
-          INPUTS -> JsArray(value.inputs.map(toJson[Input])),
-        )
-      ) ++ ParameterValuesJsonFormat.write(value.transformer.parameters)
-    }
-  }
-
-  /**
-    * Rule block binding
-    */
-  implicit object RuleBlockBindingJsonFormat extends JsonFormat[RuleBlockBinding] {
-    final val PORT_ID = "portId"
-    final val INPUT = "input"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): RuleBlockBinding = {
-      RuleBlockBinding(
-        portId = Identifier(stringValue(value, PORT_ID)),
-        input = fromJson[Input](mustBeDefined(value, INPUT))
-      )
-    }
-
-    override def write(value: RuleBlockBinding)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        PORT_ID -> value.portId.toString,
-        INPUT -> toJson(value.input)
-      )
-    }
-  }
-
-  /**
-    * Rule block Input
-    */
-  implicit object RuleBlockInputJsonFormat extends JsonFormat[RuleBlockInput] {
-    final val RULE_BLOCK_ID = "ruleBlockId"
-    final val BINDINGS = "bindings"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): RuleBlockInput = {
-      RuleBlockInput(
-        id = Identifier(stringValue(value, ID)),
-        ruleBlockId = Identifier(stringValue(value, RULE_BLOCK_ID)),
-        bindings = arrayValueOption(value, BINDINGS)
-          .map(_.value.map(fromJson[RuleBlockBinding]).toIndexedSeq)
-          .getOrElse(IndexedSeq.empty[RuleBlockBinding])
-      )
-    }
-
-    override def write(value: RuleBlockInput)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        TYPE -> JsString(RULE_BLOCK_INPUT),
-        ID -> value.id.toString,
-        RULE_BLOCK_ID -> value.ruleBlockId.toString,
-        BINDINGS -> JsArray(value.bindings.map(toJson[RuleBlockBinding]))
-      )
-    }
-  }
-
   def readParameters(value: JsValue): Map[String, String] = {
     mustBeJsObject(mustBeDefined(value, PARAMETERS)) { array =>
       Json.fromJson[Map[String, String]](array) match {
@@ -361,193 +250,12 @@ object JsonSerializers {
     }
   }
 
-  /**
-    * Value Type
-    */
-  implicit object ValueTypeJsonFormat extends JsonFormat[ValueType] {
-    final val LANG = "lang"
-    final val NODE_TYPE = "nodeType"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): ValueType = {
-      fromDto(parseDto[ValueTypeDto](value, "value type"))
-    }
-
-    override def write(value: ValueType)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(value))
-    }
-
-    def fromDto(dto: ValueTypeDto)(implicit readContext: ReadContext): ValueType = {
-      dto match {
-        case ValueTypeDto(ValueType.CUSTOM_VALUE_TYPE_ID, Some(uri), _) =>
-          CustomValueType(Uri.parse(uri, readContext.prefixes).uri)
-        case ValueTypeDto(ValueType.LANGUAGE_VALUE_TYPE_ID, _, Some(lang)) =>
-          LanguageValueType(lang)
-        case ValueTypeDto(nodeType, _, _) =>
-          ValueType.valueTypeById(nodeType).getOrElse(throw new ValidationException(s"Value type '$nodeType' lacks its attribute."))
-      }
-    }
-
-    def toDto(value: ValueType)(implicit writeContext: WriteContext[JsValue]): ValueTypeDto = {
-      value match {
-        case CustomValueType(typeUri) =>
-          ValueTypeDto(value.id, uri = Some(writeContext.prefixes.shorten(typeUri)), lang = None)
-        case LanguageValueType(lang) =>
-          ValueTypeDto(value.id, uri = None, lang = Some(lang))
-        case _ =>
-          ValueTypeDto(value.id, uri = None, lang = None)
-      }
-    }
-  }
-
-  /**
-    * Mapping Target JSON format
-    */
-  implicit object MappingTargetJsonFormat extends JsonFormat[MappingTarget] {
-    final val VALUE_TYPE = "valueType"
-    final val IS_BACKWARD_PROPERTY = "isBackwardProperty"
-    final val IS_ATTRIBUTE = "isAttribute"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): MappingTarget = {
-      fromDto(parseDto[MappingTargetDto](value, "mapping target"))
-    }
-
-    override def write(value: MappingTarget)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(value))
-    }
-
-    /** An omitted value type falls back to the default: URI for object and root rules. */
-    def fromDto(dto: MappingTargetDto, defaultValueType: ValueType = ValueType.STRING)(implicit readContext: ReadContext): MappingTarget = {
-      val valueType = dto.valueType.map(ValueTypeJsonFormat.fromDto).getOrElse(defaultValueType)
-      MappingTarget(Uri.parse(dto.uri, readContext.prefixes), valueType, dto.isBackwardProperty, dto.isAttribute)
-    }
-
-    def toDto(value: MappingTarget)(implicit writeContext: WriteContext[JsValue]): MappingTargetDto = {
-      MappingTargetDto(
-        uri = value.propertyUri.serialize(writeContext.prefixes),
-        valueType = Some(ValueTypeJsonFormat.toDto(value.valueType)),
-        isBackwardProperty = value.isBackwardProperty,
-        isAttribute = value.isAttribute
-      )
-    }
-  }
-
-  /**
-    * Mapping Rules
-    */
-  implicit object MappingRulesJsonFormat extends JsonFormat[MappingRules] {
-    final val URI_RULE: String = "uriRule"
-    final val TYPE_RULES: String = "typeRules"
-    final val PROPERTY_RULES: String = "propertyRules"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): MappingRules = {
-      fromDto(parseDto[MappingRulesDto](value, "mapping rules"))
-    }
-
-    override def write(value: MappingRules)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(value))
-    }
-
-    def fromDto(dto: MappingRulesDto)(implicit readContext: ReadContext): MappingRules = {
-      val uriRule = dto.uriRule.map(UriMappingJsonFormat.fromDto)
-      val typeRules = dto.typeRules.map(TypeMappingJsonFormat.fromDto)
-      val propertyRules = dto.propertyRules.map(TransformRuleJsonFormat.fromDto)
-      MappingRules.fromSeq(uriRule.toSeq ++ typeRules ++ propertyRules)
-    }
-
-    def toDto(value: MappingRules)(implicit writeContext: WriteContext[JsValue]): MappingRulesDto = {
-      MappingRulesDto(
-        uriRule = value.uriRule.map(UriMappingJsonFormat.toDto),
-        typeRules = value.typeRules.map(TypeMappingJsonFormat.toDto),
-        propertyRules = value.propertyRules.map(TransformRuleJsonFormat.toDto)
-      )
-    }
-  }
-
-  /**
-    * Root Mapping
-    */
-  implicit object RootMappingRuleJsonFormat extends JsonFormat[RootMappingRule] {
-    final val RULES_PROPERTY: String = "rules"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): RootMappingRule = {
-      fromDto(parseDto[RootRuleDto](value, "mapping rule"))
-    }
-
-    override def write(value: RootMappingRule)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(value))
-    }
-
-    def fromDto(dto: RootRuleDto)(implicit readContext: ReadContext): RootMappingRule = {
-      val mappingRules = MappingRulesJsonFormat.fromDto(dto.rules)
-      val id = identifier(dto.id, RootMappingRule.defaultId)
-      val mappingTarget = dto.mappingTarget.map(MappingTargetJsonFormat.fromDto(_, ValueType.URI))
-        .getOrElse(RootMappingRule.defaultMappingTarget)
-      RootMappingRule(id = id, rules = mappingRules, mappingTarget = mappingTarget, metaData = metaData(dto))
-    }
-
-    def toDto(value: RootMappingRule)(implicit writeContext: WriteContext[JsValue]): RootRuleDto = {
-      RootRuleDto(
-        id = Some(value.id),
-        rules = MappingRulesJsonFormat.toDto(value.rules),
-        mappingTarget = Some(MappingTargetJsonFormat.toDto(value.mappingTarget)),
-        metadata = metaDataDto(value)
-      )
-    }
-  }
-
-  /**
-    * Type Mapping
-    */
-  implicit object TypeMappingJsonFormat extends JsonFormat[TypeMapping] {
-    final val TYPE_PROPERTY: String = "typeUri"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): TypeMapping = {
-      fromDto(parseDto[TypeRuleDto](value, "mapping rule"))
-    }
-
-    override def write(value: TypeMapping)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(value))
-    }
-
-    def fromDto(dto: TypeRuleDto)(implicit readContext: ReadContext): TypeMapping = {
-      val typeUri = Uri.parse(dto.typeUri, readContext.prefixes)
-      val id = identifier(dto.id, typeUri.localName.getOrElse("type"))
-      TypeMapping(id, typeUri, metaData(dto))
-    }
-
-    def toDto(value: TypeMapping)(implicit writeContext: WriteContext[JsValue]): TypeRuleDto = {
-      TypeRuleDto(Some(value.id), value.typeUri.serialize(writeContext.prefixes), metaDataDto(value))
-    }
-  }
-
-  /**
-    * Pattern URI Mapping
-    */
-  implicit object PatternUriMappingJsonFormat extends JsonFormat[PatternUriMapping] {
-    final val PATTERN_PROPERTY: String = "pattern"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): PatternUriMapping = {
-      fromDto(parseDto[PatternUriRuleDto](value, "mapping rule"))
-    }
-
-    override def write(value: PatternUriMapping)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(value))
-    }
-
-    def fromDto(dto: PatternUriRuleDto)(implicit readContext: ReadContext): PatternUriMapping = {
-      implicit val prefixes: Prefixes = readContext.prefixes
-      val id = identifier(dto.id, "uri")
-      val pattern = dto.pattern.trim
-      if(readContext.validationEnabled) {
-        UriPatternParser.parseIntoSegments(pattern, allowIncompletePattern = false).validateAndThrow()
-      }
-      PatternUriMapping(id, pattern, metaData(dto), readContext.prefixes)
-    }
-
-    def toDto(value: PatternUriMapping): PatternUriRuleDto = {
-      PatternUriRuleDto(Some(value.id), value.pattern, metaDataDto(value))
-    }
-  }
+  // Mapping rules: the structure and the conversion are found in the DTO companions.
+  implicit object ValueTypeJsonFormat extends DtoJsonFormat[ValueType, ValueTypeDto](ValueTypeDto)
+  implicit object MappingTargetJsonFormat extends DtoJsonFormat[MappingTarget, MappingTargetDto](MappingTargetDto)
+  implicit object MappingRulesJsonFormat extends DtoJsonFormat[MappingRules, MappingRulesDto](MappingRulesDto)
+  implicit object RootMappingRuleJsonFormat extends DtoJsonFormat[RootMappingRule, RootRuleDto](RootRuleDto)
+  implicit object TransformRuleJsonFormat extends DtoJsonFormat[TransformRule, TransformRuleDto](TransformRuleDto)
 
   implicit object NodePositionJsonFormat extends JsonFormat[NodePosition] {
 
@@ -590,220 +298,6 @@ object JsonSerializers {
       Json.obj(
         NODE_POSITIONS -> JsObject(value.nodePositions.view.mapValues(NodePositionJsonFormat.write).toSeq)
       )
-    }
-  }
-
-  /**
-    * Complex URI Mapping
-    */
-  implicit object ComplexUriMappingJsonFormat extends JsonFormat[ComplexUriMapping] {
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): ComplexUriMapping = {
-      fromDto(parseDto[ComplexUriRuleDto](value, "mapping rule"))
-    }
-
-    override def write(rule: ComplexUriMapping)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(rule))
-    }
-
-    def fromDto(dto: ComplexUriRuleDto)(implicit readContext: ReadContext): ComplexUriMapping = {
-      ComplexUriMapping(
-        id = identifier(dto.id, "uri"),
-        operator = fromJson[Input](dto.operator),
-        metaData = metaData(dto),
-        layout = dto.layout.map(fromJson[RuleLayout]).getOrElse(RuleLayout()),
-        uiAnnotations = dto.uiAnnotations.map(fromJson[UiAnnotations]).getOrElse(UiAnnotations())
-      )
-    }
-
-    def toDto(rule: ValueTransformRule)(implicit writeContext: WriteContext[JsValue]): ComplexUriRuleDto = {
-      ComplexUriRuleDto(
-        id = Some(rule.id),
-        operator = toJson(rule.operator).as[JsObject],
-        metadata = metaDataDto(rule),
-        layout = Some(toJson(rule.layout).as[JsObject]),
-        uiAnnotations = Some(toJson(rule.uiAnnotations).as[JsObject])
-      )
-    }
-  }
-
-  /**
-    * URI Mapping.
-    * Delegates serialization to the corresponding actual sub type.
-    */
-  implicit object UriMappingJsonFormat extends JsonFormat[UriMapping] {
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): UriMapping = {
-      fromDto(parseDto[UriRuleDto](value, "mapping rule"))
-    }
-
-    override def write(value: UriMapping)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(value))
-    }
-
-    def fromDto(dto: UriRuleDto)(implicit readContext: ReadContext): UriMapping = {
-      dto match {
-        case pattern: PatternUriRuleDto => PatternUriMappingJsonFormat.fromDto(pattern)
-        case complex: ComplexUriRuleDto => ComplexUriMappingJsonFormat.fromDto(complex)
-      }
-    }
-
-    def toDto(value: UriMapping)(implicit writeContext: WriteContext[JsValue]): UriRuleDto = {
-      value match {
-        case pattern: PatternUriMapping => PatternUriMappingJsonFormat.toDto(pattern)
-        case complex: ComplexUriMapping => ComplexUriMappingJsonFormat.toDto(complex)
-      }
-    }
-  }
-
-  /**
-    * Direct Mapping
-    */
-  implicit object DirectMappingJsonFormat extends JsonFormat[DirectMapping] {
-    final val SOURCE_PATH_PROPERTY: String = "sourcePath"
-    final val MAPPING_TARGET_PROPERTY: String = "mappingTarget"
-    /** The id of the path operator, present only when it differs from the rule id. */
-    final val INPUT_ID_PROPERTY: String = "inputId"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): DirectMapping = {
-      fromDto(parseDto[DirectRuleDto](value, "mapping rule"))
-    }
-
-    override def write(value: DirectMapping)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(value))
-    }
-
-    def fromDto(dto: DirectRuleDto)(implicit readContext: ReadContext): DirectMapping = {
-      val mappingTarget = MappingTargetJsonFormat.fromDto(dto.mappingTarget)
-      val id = identifier(dto.id, mappingTarget.propertyUri.localName.getOrElse("ValueMapping"))
-      val sourcePath = silkPath(id, dto.sourcePath)
-      // As in TransformRule.simplify: an input id equal to the rule id is the default and is not kept
-      val inputId = dto.inputId.map(Identifier(_)).filter(_ != id)
-      DirectMapping(id, sourcePath, mappingTarget, metaData(dto), inputId)
-    }
-
-    def toDto(value: DirectMapping)(implicit writeContext: WriteContext[JsValue]): DirectRuleDto = {
-      DirectRuleDto(
-        id = Some(value.id),
-        sourcePath = value.sourcePath.serialize()(writeContext.prefixes),
-        mappingTarget = MappingTargetJsonFormat.toDto(value.mappingTarget),
-        metadata = metaDataDto(value),
-        inputId = value.inputId.map(_.toString)
-      )
-    }
-  }
-
-  /**
-    * Object Mapping
-    */
-  implicit object ObjectMappingJsonFormat extends JsonFormat[ObjectMapping] {
-    final val SOURCE_PATH: String = "sourcePath"
-    final val MAPPING_TARGET: String = "mappingTarget"
-    final val RULES: String = "rules"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): ObjectMapping = {
-      fromDto(parseDto[ObjectRuleDto](value, "mapping rule"))
-    }
-
-    override def write(value: ObjectMapping)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(value))
-    }
-
-    def fromDto(dto: ObjectRuleDto)(implicit readContext: ReadContext): ObjectMapping = {
-      val children = MappingRulesJsonFormat.fromDto(dto.rules)
-      val mappingTarget = dto.mappingTarget.map(MappingTargetJsonFormat.fromDto(_, ValueType.URI))
-      val id = identifier(dto.id, mappingTarget.flatMap(_.propertyUri.localName).getOrElse("ObjectMapping"))
-      val sourcePath = silkPath(id, dto.sourcePath)
-      ObjectMapping(id, sourcePath, mappingTarget, children, metaData(dto), readContext.prefixes)
-    }
-
-    def toDto(value: ObjectMapping)(implicit writeContext: WriteContext[JsValue]): ObjectRuleDto = {
-      ObjectRuleDto(
-        id = Some(value.id),
-        sourcePath = value.sourcePath.serialize()(writeContext.prefixes),
-        mappingTarget = value.target.map(MappingTargetJsonFormat.toDto),
-        rules = MappingRulesJsonFormat.toDto(value.rules),
-        metadata = metaDataDto(value)
-      )
-    }
-  }
-
-  /**
-    * Transform Rule JSON Format
-    */
-  implicit object TransformRuleJsonFormat extends JsonFormat[TransformRule] {
-
-    override def read(jsValue: JsValue)(implicit readContext: ReadContext): TransformRule = {
-      fromDto(parseDto[TransformRuleDto](jsValue, "mapping rule"))
-    }
-
-    override def write(rule: TransformRule)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(rule))
-    }
-
-    def fromDto(dto: TransformRuleDto)(implicit readContext: ReadContext): TransformRule = {
-      dto match {
-        case root: RootRuleDto => RootMappingRuleJsonFormat.fromDto(root)
-        case obj: ObjectRuleDto => ObjectMappingJsonFormat.fromDto(obj)
-        case direct: DirectRuleDto => DirectMappingJsonFormat.fromDto(direct)
-        // Becomes a direct or a type rule if it is as simple as one
-        case complex: ComplexRuleDto => TransformRule.simplify(ComplexMappingJsonFormat.fromDto(complex))(readContext.prefixes)
-        case typeRule: TypeRuleDto => TypeMappingJsonFormat.fromDto(typeRule)
-        case uriRule: UriRuleDto => UriMappingJsonFormat.fromDto(uriRule)
-      }
-    }
-
-    def toDto(rule: TransformRule)(implicit writeContext: WriteContext[JsValue]): TransformRuleDto = {
-      rule match {
-        case root: RootMappingRule => RootMappingRuleJsonFormat.toDto(root)
-        case obj: ObjectMapping => ObjectMappingJsonFormat.toDto(obj)
-        case direct: DirectMapping => DirectMappingJsonFormat.toDto(direct)
-        case typeRule: TypeMapping => TypeMappingJsonFormat.toDto(typeRule)
-        case uriRule: UriMapping => UriMappingJsonFormat.toDto(uriRule)
-        case valueRule: ValueTransformRule => ComplexMappingJsonFormat.toDto(valueRule)
-      }
-    }
-  }
-
-  implicit object ComplexMappingJsonFormat extends JsonFormat[ComplexMapping] {
-
-    override def read(jsValue: JsValue)(implicit readContext: ReadContext): ComplexMapping = {
-      fromDto(parseDto[ComplexRuleDto](jsValue, "mapping rule"))
-    }
-
-    override def write(complexMapping: ComplexMapping)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.toJson(toDto(complexMapping))
-    }
-
-    def fromDto(dto: ComplexRuleDto)(implicit readContext: ReadContext): ComplexMapping = {
-      val mappingTarget = MappingTargetJsonFormat.fromDto(dto.mappingTarget)
-      val id = identifier(dto.id, mappingTarget.propertyUri.localName.getOrElse("ValueMapping"))
-      ComplexMapping(
-        id = id,
-        operator = fromJson[Input](dto.operator),
-        target = Some(mappingTarget),
-        metaData = metaData(dto),
-        layout = dto.layout.map(fromJson[RuleLayout]).getOrElse(RuleLayout()),
-        uiAnnotations = dto.uiAnnotations.map(fromJson[UiAnnotations]).getOrElse(UiAnnotations())
-      )
-    }
-
-    /** A value rule in its complex form. Without a target it is a URI rule and written as 'complexUri'. */
-    def toDto(rule: ValueTransformRule)(implicit writeContext: WriteContext[JsValue]): TransformRuleDto = {
-      rule.target match {
-        case Some(target) =>
-          ComplexRuleDto(
-            id = Some(rule.id),
-            operator = toJson(rule.operator).as[JsObject],
-            sourcePaths = Some(rule.sourcePaths.map(_.toUntypedPath.serialize()(writeContext.prefixes))),
-            metadata = metaDataDto(rule),
-            layout = Some(toJson(rule.layout).as[JsObject]),
-            uiAnnotations = Some(toJson(rule.uiAnnotations).as[JsObject]),
-            mappingTarget = MappingTargetJsonFormat.toDto(target)
-          )
-        case None =>
-          ComplexUriMappingJsonFormat.toDto(rule)
-      }
     }
   }
 
@@ -1566,10 +1060,6 @@ object JsonSerializers {
     }
   }
 
-  private def metaData(dto: TransformRuleDto): MetaData = dto.metadata.map(_.toMetaData).getOrElse(MetaData.empty)
-
-  private def metaDataDto(rule: TransformRule): Option[MetaDataPlain] = Some(MetaDataPlain.fromMetaData(rule.metaData))
-
   def toJson[T](value: T)(implicit format: JsonFormat[T], writeContext: WriteContext[JsValue]): JsValue = {
     format.write(value)
   }
@@ -1590,57 +1080,5 @@ object JsonSerializers {
 
   def fromJson[T](node: JsValue)(implicit format: JsonFormat[T], readContext: ReadContext): T = {
     format.read(node)
-  }
-}
-
-object InputJsonSerializer {
-  final val PATH_INPUT: String ="pathInput"
-  final val TRANSFORM_INPUT: String = "transformInput"
-  final val INPUT_PORT_INPUT: String = "inputPortInput"
-  final val RULE_BLOCK_INPUT: String = "ruleBlockInput"
-
-  implicit object InputJsonFormat extends JsonFormat[Input] {
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): Input = {
-      mustBeJsObject(value) { jsObject =>
-        jsObject.value.get(TYPE) match {
-          case Some(typ: JsString) =>
-            typ.value match {
-              case PATH_INPUT =>
-                fromJson[PathInput](jsObject)
-              case TRANSFORM_INPUT =>
-                fromJson[TransformInput](jsObject)
-              case INPUT_PORT_INPUT =>
-                fromJson[InputPortInput](jsObject)
-              case RULE_BLOCK_INPUT =>
-                fromJson[RuleBlockInput](jsObject)
-              case unknown =>
-                throw JsonParseException(s"Unknown input type '$unknown'. Expected one of: " +
-                  s"$PATH_INPUT, $TRANSFORM_INPUT, $INPUT_PORT_INPUT, $RULE_BLOCK_INPUT.")
-            }
-          case _ =>
-            throw JsonParseException("Input JSON object has no 'type' attribute! Instead found: " + jsObject.value.keys.mkString(", "))
-        }
-      }
-    }
-
-    override def write(value: Input)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      value match {
-        case path: PathInput => toJson(path)
-        case transform: TransformInput => toJson(transform)
-        case inputPort: InputPortInput => toJson(inputPort)
-        case ruleBlock: RuleBlockInput => toJson(ruleBlock)
-      }
-    }
-  }
-
-  implicit object CachedEntitySchemataJsonFormat extends WriteOnlyJsonFormat[CachedEntitySchemata] {
-
-    override def write(value: CachedEntitySchemata)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        "configured" -> EntitySchemaJsonFormat.write(value.configuredSchema),
-        "untyped" -> value.untypedSchema.map(EntitySchemaJsonFormat.write)
-      )
-    }
   }
 }

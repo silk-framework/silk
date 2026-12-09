@@ -4,7 +4,7 @@ import org.scalatest.matchers.should.Matchers
 import org.silkframework.config.{PlainTask, Task, TaskSpec}
 import org.silkframework.dataset._
 import org.silkframework.entity.ValueType
-import org.silkframework.rule.input.TransformInput
+import org.silkframework.rule.input.{Input, RuleBlockInput, TransformInput}
 import org.silkframework.rule.plugins.transformer.value.ConstantTransformer
 import org.silkframework.rule.vocab._
 import org.silkframework.rule._
@@ -12,7 +12,7 @@ import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.plugin.{ClassPluginDescription, PluginRegistry}
 import org.silkframework.runtime.serialization._
 import org.silkframework.runtime.templating.{SimpleSubstitutionTemplateEngine, TemplateVariable, TemplateVariables, VariableScope}
-import org.silkframework.runtime.validation.{BadUserInputException, TaskValidationException, ValidationException}
+import org.silkframework.runtime.validation.{BadUserInputException, TaskValidationException, ValidationError, ValidationException}
 import org.silkframework.util.ConfigTestTrait
 import org.silkframework.execution.report.{EntitySample, SampleEntities, SampleEntitiesSchema}
 import org.silkframework.rule.execution.TransformReport
@@ -21,7 +21,8 @@ import org.silkframework.serialization.json.ExecutionReportSerializers.{Executio
 import org.silkframework.serialization.json.ReportDetail
 import org.silkframework.serialization.json.JsonSerializers._
 import org.silkframework.serialization.json.WorkflowSerializers._
-import org.silkframework.serialization.json.{InputJsonSerializer, JsonFormat, JsonParseException, JsonSerialization}
+import org.silkframework.serialization.json.InputJsonSerializer.InputJsonFormat
+import org.silkframework.serialization.json.{InputJsonSerializer, JsonFormat, JsonSerialization}
 import org.silkframework.util.Identifier
 import org.silkframework.workspace.activity.transform.VocabularyCacheValue
 import org.silkframework.serialization.json.WorkflowSerializers._
@@ -503,14 +504,11 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
 
   it should "reject an unknown input type by name instead of failing with a MatchError" in {
     implicit val readContext: ReadContext = ReadContext.empty
-    val ex = the[JsonParseException] thrownBy {
+    val ex = the[BadUserInputException] thrownBy {
       InputJsonSerializer.InputJsonFormat.read(Json.obj("type" -> "portInput", ID -> "in1"))
     }
-    ex.getMessage should include("portInput")
-    ex.getMessage should include("pathInput")
-    ex.getMessage should include("transformInput")
-    ex.getMessage should include("inputPortInput")
-    ex.getMessage should include("ruleBlockInput")
+    ex.getMessage shouldBe "The operator JSON is invalid. At 'type': unknown operator type 'portInput'. " +
+      "Expected one of: pathInput, transformInput, inputPortInput, ruleBlockInput"
   }
 
   it should "default the target valueType of an object mapping to a URI" in {
@@ -675,6 +673,64 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
       "mappingTarget" -> Json.obj(URI -> "urn:prop:name"))
     val rule = JsonSerialization.fromJson[TransformRule](json)
     (JsonSerialization.toJson[TransformRule](rule) \ "sourcePaths").as[Seq[String]] shouldBe Seq("name")
+  }
+
+  private def complexRuleJson(operator: JsObject): JsObject = {
+    Json.obj(TYPE -> "complex", ID -> "rule", "operator" -> operator, "mappingTarget" -> Json.obj(URI -> "urn:prop:name"))
+  }
+
+  private def transformJson(function: String, fields: (String, Json.JsValueWrapper)*): JsObject = {
+    Json.obj(TYPE -> "transformInput", ID -> "transform", "function" -> function, "inputs" -> Json.arr(), "parameters" -> Json.obj()) ++ Json.obj(fields: _*)
+  }
+
+  "Operator tree JSON" should "name a structural error in a nested operator with its JSON path" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(operator: JsObject): String = {
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](complexRuleJson(operator))).getMessage
+    }
+    val pathWithoutPath = Json.obj(TYPE -> "pathInput", ID -> "p")
+    errorOf(transformJson("lowerCase", "inputs" -> Json.arr(pathWithoutPath))) should include ("At 'operator.inputs[0].path': attribute is missing")
+    errorOf(transformJson("lowerCase") - "parameters") should include ("At 'operator.parameters': attribute is missing")
+    errorOf(transformJson("lowerCase") - "inputs") should include ("At 'operator.inputs': attribute is missing")
+    errorOf(transformJson("lowerCase") - ID) should include ("At 'operator.id': attribute is missing")
+    errorOf(transformJson("lowerCase", "inputs" -> Json.arr(Json.obj(ID -> "p", "path" -> "name")))) should include ("At 'operator.inputs[0].type': attribute is missing")
+    val ruleBlock = Json.obj(TYPE -> "ruleBlockInput", ID -> "block", "ruleBlockId" -> "someBlock",
+      "bindings" -> Json.arr(Json.obj("portId" -> "in", "input" -> pathWithoutPath)))
+    errorOf(ruleBlock) should include ("At 'operator.bindings[0].input.path': attribute is missing")
+  }
+
+  it should "report a failing transformer and an invalid path with the operator id" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(operator: JsObject): ValidationError = {
+      (the[ValidationException] thrownBy JsonSerialization.fromJson[TransformRule](complexRuleJson(operator))).errors.head
+    }
+    errorOf(transformJson("noSuchTransformer")).id shouldBe Some(Identifier("transform"))
+    errorOf(Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name[")).id shouldBe Some(Identifier("p"))
+  }
+
+  it should "no longer map a renamed transformer id" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    JsonSerialization.fromJson[Input](transformJson("negateTransformer")) shouldBe a[TransformInput]
+    a[ValidationException] should be thrownBy JsonSerialization.fromJson[Input](transformJson("negate"))
+  }
+
+  it should "read a rule block input without bindings" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    val ruleBlock = JsonSerialization.fromJson[Input](Json.obj(TYPE -> "ruleBlockInput", ID -> "block", "ruleBlockId" -> "someBlock"))
+    ruleBlock shouldBe RuleBlockInput("block", "someBlock")
+  }
+
+  it should "keep the parameter templates of a transformer" in {
+    val variables = TemplateVariables(Seq(
+      TemplateVariable("constantValue", "valueFromVariable", None, None, isSensitive = false, VariableScope.execution)))
+    val emptyContext = TestReadContext()
+    implicit val readContext: ReadContext = emptyContext.copy(templateVariables = emptyContext.templateVariables.withExecutionDefaults(variables))
+    val emptyWriteContext = TestWriteContext[JsValue]()
+    implicit val writeContext: WriteContext[JsValue] = emptyWriteContext.copy(templateVariables = emptyWriteContext.templateVariables.withExecutionDefaults(variables))
+    val json = transformJson("constant", "templates" -> Json.obj("value" -> "{{execution.constantValue}}"))
+    val transform = JsonSerialization.fromJson[Input](json).asInstanceOf[TransformInput]
+    transform.transformer shouldBe ConstantTransformer("valueFromVariable")
+    JsonSerialization.toJson[Input](transform) shouldBe json ++ Json.obj("parameters" -> Json.obj("value" -> "valueFromVariable"))
   }
 
   def testSerialization[T](obj: T)(implicit format: JsonFormat[T]): Unit = {

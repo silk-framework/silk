@@ -13,7 +13,7 @@ import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.plugin.{PluginContext, PluginRegistry}
 import org.silkframework.runtime.serialization.WriteContext
 import org.silkframework.serialization.json.JsonSerializers._
-import org.silkframework.serialization.json.{InputJsonSerializer, JsonHelpers, JsonSerialization}
+import org.silkframework.serialization.json.{InputJsonSerializer, JsonHelpers, JsonSerialization, PathInputDto, TransformInputDto}
 import org.silkframework.workspace.{Project, ProjectTask, Workspace, WorkspaceFactory}
 import play.api.libs.json.{JsArray, JsObject, JsValue, Json}
 
@@ -105,17 +105,17 @@ object LinkingTaskApiUtils {
           ComparisonJsonFormat.TARGETINPUT -> addLabelsRecursive((jsObject \ ComparisonJsonFormat.TARGETINPUT).as[JsObject], labelReplaceData.copy(isTarget = true))
         )
       case InputJsonSerializer.TRANSFORM_INPUT =>
-        val withAddedOperatorParameterLabels = updateOperatorParameterValues(jsObject, JsonHelpers.stringValue(jsObject, TransformInputJsonFormat.FUNCTION), classOf[Transformer])
+        val withAddedOperatorParameterLabels = updateOperatorParameterValues(jsObject, JsonHelpers.stringValue(jsObject, TransformInputDto.FUNCTION), classOf[Transformer])
         withAddedOperatorParameterLabels ++ Json.obj(
-          TransformInputJsonFormat.INPUTS -> addLabelsRecursive((jsObject \ TransformInputJsonFormat.INPUTS).as[JsArray], labelReplaceData)
+          TransformInputDto.INPUTS -> addLabelsRecursive((jsObject \ TransformInputDto.INPUTS).as[JsArray], labelReplaceData)
         )
       case InputJsonSerializer.PATH_INPUT =>
-        val pathValue = (jsObject \ PathInputJsonFormat.PATH).as[String]
+        val pathValue = (jsObject \ PathInputDto.PATH).as[String]
         val labelResolution = if(labelReplaceData.isTarget) labelReplaceData.targetPathLabels else labelReplaceData.sourcePathLabels
         labelResolution.get(pathValue) match {
           case Some(label) =>
             jsObject ++ Json.obj(
-              PathInputJsonFormat.PATH -> Json.obj(
+              PathInputDto.PATH -> Json.obj(
                 "value" -> pathValue,
                 "label" -> label
               )

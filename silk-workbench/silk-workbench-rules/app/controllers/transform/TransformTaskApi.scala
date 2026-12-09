@@ -448,7 +448,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
         if (convertToComplex.getOrElse(false)) {
           rule.operator match {
             case valueRule: ValueTransformRule =>
-              serializeCompileTime(valueRule.asComplexMapping, Some(project))
+              serializeCompileTime[TransformRule](valueRule.asComplexMapping, Some(project))
             case operator: Operator =>
               serializeCompileTime(operator.asInstanceOf[TransformRule], Some(project))
           }

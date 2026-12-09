@@ -224,6 +224,22 @@ object JsonHelpers {
     }
   }
 
+  /** Reads of a DTO of a fixed type: 'type' may be omitted, but must not name another type. */
+  private[json] def typedReads[T](typeName: String)(fields: Reads[T]): Reads[T] = {
+    val typeCheck = (__ \ JsonSerializers.TYPE).readNullable[String].flatMap {
+      case Some(other) if other != typeName => failAt[Unit](JsonSerializers.TYPE, s"must be '$typeName', but is '$other'")
+      case _ => Reads.pure(())
+    }
+    typeCheck.flatMap(_ => fields)
+  }
+
+  /** Writes the 'type' attribute in front of the other attributes. */
+  private[json] def typedWrites[T](typeName: String)(fields: OWrites[T]): OWrites[T] = {
+    OWrites(value => Json.obj(JsonSerializers.TYPE -> typeName) ++ fields.writes(value))
+  }
+
+  private[json] def failAt[T](attribute: String, message: String): Reads[T] = Reads(_ => JsError(__ \ attribute, message))
+
   private def readableMessage(message: String): String = {
     message match {
       case "error.path.missing" => "attribute is missing"

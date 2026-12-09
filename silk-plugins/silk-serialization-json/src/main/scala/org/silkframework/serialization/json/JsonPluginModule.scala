@@ -35,11 +35,6 @@ class JsonPluginModule extends PluginModule {
       VocabularyPropertyJsonFormat.getClass ::
       GenericInfoJsonFormat.getClass ::
       MappingTargetJsonFormat.getClass ::
-      PathInputJsonFormat.getClass ::
-      InputPortInputJsonFormat.getClass ::
-      TransformInputJsonFormat.getClass ::
-      RuleBlockBindingJsonFormat.getClass ::
-      RuleBlockInputJsonFormat.getClass ::
       ValueTypeJsonFormat.getClass ::
       VocabularyCacheValueJsonFormat.getClass ::
       VocabularyClassJsonFormat.getClass ::
@@ -59,7 +54,6 @@ class JsonPluginModule extends PluginModule {
       LinkageRuleJsonFormat.getClass ::
       DatasetSelectionJsonFormat.getClass ::
       ReferenceLinksJsonFormat.getClass ::
-      ComplexMappingJsonFormat.getClass ::
       UiAnnotationsJsonFormat.getClass ::
       TemplateVariablesParameterJsonFormat.getClass ::
       TaskIdentifierParameterFormat.getClass ::
