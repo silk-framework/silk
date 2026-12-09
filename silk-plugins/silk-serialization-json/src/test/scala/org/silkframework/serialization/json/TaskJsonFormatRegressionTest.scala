@@ -22,8 +22,6 @@ import org.silkframework.workspace.activity.workflow.WorkflowTest
 import org.silkframework.workspace.annotation.{StickyNote, UiAnnotations}
 import play.api.libs.json.{JsBoolean, JsObject, JsString, JsValue, Json}
 
-import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Paths}
 import java.time.Instant
 
 /**
@@ -36,13 +34,9 @@ import java.time.Instant
   * additionally checks that reading the canonical JSON back and re-writing it is stable.
   * The remaining tests cover the payloads the format rejects and the value shapes it accepts.
   *
-  * To (re-)generate the fixtures, set the environment variable TASK_JSON_REGRESSION_WRITE_DIR to
-  * this module's src/test/resources/org/silkframework/serialization/json/taskJsonRegression
-  * directory and run the suite once; it will
-  * write the fixtures and fail, so that generation cannot silently pass in CI. Review the diff of
-  * the generated files before committing — a changed fixture means a changed wire format.
+  * See [[JsonFixtureComparison]] for how to (re-)generate the fixtures.
   */
-class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with ConfigTestTrait {
+class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with ConfigTestTrait with JsonFixtureComparison {
 
   behavior of "Canonical task JSON"
 
@@ -67,9 +61,6 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
   }
 
   private implicit val readContext: ReadContext = TestReadContext()
-
-  private final val regenerateDirEnvVar = "TASK_JSON_REGRESSION_WRITE_DIR"
-  private final val fixtureResourceFolder = "taskJsonRegression"
 
   private val metaData = MetaData(
     label = Some("Task label"),
@@ -393,27 +384,6 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
     // Canonical JSON must survive a read -> write round trip unchanged.
     val roundTrip = GenericTaskJsonFormat.write(GenericTaskJsonFormat.read(actual))(context)
     roundTrip shouldBe actual
-  }
-
-  private def compareWithFixture(name: String, actual: JsValue): Unit = {
-    sys.env.get(regenerateDirEnvVar) match {
-      case Some(dir) =>
-        val file = Paths.get(dir).resolve(s"$name.json")
-        Files.createDirectories(file.getParent)
-        Files.write(file, Json.prettyPrint(actual).getBytes(StandardCharsets.UTF_8))
-        fail(s"Fixture '$name' has been (re-)written to $file. Review the diff and re-run without $regenerateDirEnvVar set.")
-      case None =>
-        // Resolved relative to this class, i.e. src/test/resources/org/silkframework/serialization/json/
-        val resourcePath = s"$fixtureResourceFolder/$name.json"
-        Option(getClass.getResourceAsStream(resourcePath)) match {
-          case Some(stream) =>
-            val expected = try { Json.parse(stream) } finally { stream.close() }
-            actual shouldBe expected
-          case None =>
-            fail(s"Missing fixture '$resourcePath'. Set $regenerateDirEnvVar to the fixture resource " +
-              s"directory of this module (see class doc) and re-run to generate it. Actual JSON:\n${Json.prettyPrint(actual)}")
-        }
-    }
   }
 }
 

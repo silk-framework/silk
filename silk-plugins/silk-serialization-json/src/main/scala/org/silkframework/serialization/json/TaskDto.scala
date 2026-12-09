@@ -6,7 +6,7 @@ import org.silkframework.config.{FixedNumberOfInputs, Task, TaskSpec}
 import org.silkframework.entity.EntitySchema
 import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.serialization.WriteContext
-import org.silkframework.runtime.validation.{BadUserInputException, ValidationException}
+import org.silkframework.runtime.validation.ValidationException
 import org.silkframework.serialization.json.MetaDataSerializers.{MetaDataPlain, metaDataFormat}
 import play.api.libs.functional.syntax._
 import play.api.libs.json._
@@ -109,41 +109,8 @@ object TaskDto {
     )
   }
 
-  /**
-    * Parses the canonical task JSON, mapping parse errors to [[BadUserInputException]]s with
-    * readable messages that include the JSON path.
-    */
-  def parseTaskJson(value: JsValue): TaskDto = {
-    value.validate[TaskDto] match {
-      case JsSuccess(dto, _) =>
-        dto
-      case JsError(errors) =>
-        val errorStrings = errors.map { case (path, validationErrors) =>
-          val messages = validationErrors.map(readableMessage).mkString(", ")
-          jsonPath(path).map(p => s"At '$p': $messages").getOrElse(messages)
-        }
-        throw BadUserInputException("The task JSON is invalid. " + errorStrings.mkString("; "))
-    }
-  }
-
-  /**
-    * The path of an attribute as the client sees it, e.g. 'data.parameters'.
-    * Not using JsPath.toJsonString, which prefixes the path with Play's internal 'obj' root.
-    */
-  private def jsonPath(path: JsPath): Option[String] = {
-    Some(path.path.map(_.toJsonString).mkString.stripPrefix(".")).filter(_.nonEmpty)
-  }
-
-  private def readableMessage(error: JsonValidationError): String = {
-    error.message match {
-      case "error.path.missing" => "attribute is missing"
-      case "error.expected.jsobject" => "attribute must be a JSON object"
-      case "error.expected.jsstring" => "attribute must be a string"
-      case "error.expected.jsarray" => "attribute must be an array"
-      case "error.expected.jsboolean" => "attribute must be a boolean"
-      case other => other
-    }
-  }
+  /** Parses the canonical task JSON. A parse error names the JSON path. */
+  def parseTaskJson(value: JsValue): TaskDto = JsonHelpers.parseDto[TaskDto](value, "task")
 }
 
 @Schema(description = "A task specification, i.e., the task type and its parameters.")

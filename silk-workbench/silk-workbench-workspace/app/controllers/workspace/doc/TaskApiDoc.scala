@@ -23,7 +23,6 @@ object TaskApiDoc {
               "type": "root",
               "id": "root",
               "rules": {
-                "uriRule": null,
                 "typeRules": [],
                 "propertyRules": []
               }
@@ -59,7 +58,6 @@ object TaskApiDoc {
               "type": "root",
               "id": "root",
               "rules": {
-                "uriRule": null,
                 "typeRules": [],
                 "propertyRules": []
               }

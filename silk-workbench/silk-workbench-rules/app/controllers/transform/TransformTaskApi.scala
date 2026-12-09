@@ -437,7 +437,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
               ruleId: String,
               @Parameter(
                 name = "convertToComplex",
-                description = "If set to true then value transform rules will always be converted to complex rules.",
+                description = "If set to true then value transform rules will always be converted to complex rules. A URI rule is returned as 'complexUri'.",
                 required = false,
                 in = ParameterIn.QUERY,
                 schema = new Schema(implementation = classOf[Boolean]))

@@ -1,0 +1,58 @@
+{
+  "type" : "complex",
+  "id" : "lowerName",
+  "operator" : {
+    "type" : "transformInput",
+    "id" : "lowerCase",
+    "function" : "lowerCase",
+    "inputs" : [ {
+      "type" : "pathInput",
+      "id" : "namePath",
+      "path" : "name"
+    } ],
+    "parameters" : { }
+  },
+  "sourcePaths" : [ "name" ],
+  "metadata" : {
+    "label" : "Rule label",
+    "description" : "Rule description"
+  },
+  "layout" : {
+    "nodePositions" : {
+      "lowerCase" : {
+        "x" : 10,
+        "y" : 20,
+        "width" : 120,
+        "height" : null
+      },
+      "namePath" : {
+        "x" : 1,
+        "y" : 2,
+        "width" : null,
+        "height" : null
+      }
+    }
+  },
+  "uiAnnotations" : {
+    "stickyNotes" : [ {
+      "id" : "note",
+      "content" : "Some note",
+      "color" : "#fff",
+      "position" : {
+        "x" : 3,
+        "y" : 6,
+        "width" : 20,
+        "height" : 24
+      }
+    } ]
+  },
+  "mappingTarget" : {
+    "uri" : "<urn:prop:lowerName>",
+    "valueType" : {
+      "nodeType" : "LanguageValueType",
+      "lang" : "en"
+    },
+    "isBackwardProperty" : false,
+    "isAttribute" : false
+  }
+}

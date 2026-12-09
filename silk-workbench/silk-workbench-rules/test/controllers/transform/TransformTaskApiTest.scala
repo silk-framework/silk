@@ -5,7 +5,7 @@ import org.silkframework.rule._
 import org.silkframework.serialization.json.JsonSerializers.{DATA, PARAMETERS}
 import org.silkframework.workspace.ProjectTask
 import org.silkframework.workspace.changes._
-import play.api.libs.json.{JsArray, JsNull, JsObject, JsString, JsValue, Json}
+import play.api.libs.json.{JsArray, JsObject, JsString, JsValue, Json}
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration._
@@ -696,7 +696,6 @@ class TransformTaskApiTest extends TransformTaskApiTestBase {
         "isAttribute" -> false
       ),
       "rules" -> Json.obj(
-        "uriRule" -> JsNull,
         "typeRules" -> Json.arr(),
         "propertyRules" -> JsArray(propertyRules)
       ),
@@ -789,6 +788,15 @@ class TransformTaskApiTest extends TransformTaskApiTestBase {
         }
       """
     }
+  }
+
+  "Return a URI rule as 'complexUri' if convertToComplex=true, so it can be sent back" in {
+    val uriRuleId = (jsonGetRequest(s"$baseUrl/transform/tasks/$project/$task/rule/objectRule") \ "rules" \ "uriRule" \ "id").as[String]
+    val ruleUrl = s"$baseUrl/transform/tasks/$project/$task/rule/$uriRuleId"
+    val json = jsonGetRequest(s"$ruleUrl?convertToComplex=true")
+    (json \ "type").as[String] mustBe "complexUri"
+    jsonPutRequest(ruleUrl)(json.toString)
+    (jsonGetRequest(ruleUrl) \ "type").as[String] mustBe "complexUri"
   }
 
   "Delete mapping rule" in {

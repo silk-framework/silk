@@ -105,7 +105,7 @@ export const TransformRuleEditor = ({
                         ? (await requestTransformRule(projectId, taskId, (ruleDefinition as RuleReference).ruleId)).data
                         : (ruleDefinition as ActualRule).rule;
                 }
-                if (taskData.type !== "complex") {
+                if (taskData.type !== "complex" && taskData.type !== "complexUri") {
                     throw new Error("Edit of container/object rules is not supported!");
                 } else {
                     return taskData as IComplexMappingRule;
