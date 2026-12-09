@@ -1045,21 +1045,6 @@ object JsonSerializers {
     }
   }
 
-  /**
-    * Reads meta data.
-    *
-    * @param json The json to read the meta data from.
-    * @param identifier If no label is provided in the json, use this identifier to generate a label.
-    */
-  private def metaData(json: JsValue)(implicit readContext: ReadContext): MetaData = {
-    optionalValue(json, METADATA) match {
-      case Some(metaDataJson) =>
-        fromJson[MetaData](metaDataJson)
-      case None =>
-        MetaData.empty
-    }
-  }
-
   def toJson[T](value: T)(implicit format: JsonFormat[T], writeContext: WriteContext[JsValue]): JsValue = {
     format.write(value)
   }

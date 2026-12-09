@@ -6,7 +6,6 @@ import org.silkframework.rule.{LinkSpec, TransformSpec}
 import org.silkframework.runtime.activity.{HasValue, UserContext}
 import org.silkframework.runtime.serialization.WriteContext
 import org.silkframework.serialization.json.ActivitySerializers.ExtendedStatusJsonFormat
-import org.silkframework.serialization.json.JsonSerializers
 import org.silkframework.serialization.json.MetaDataSerializers._
 import org.silkframework.workspace.activity.WorkspaceActivity
 import org.silkframework.workspace.activity.workflow.Workflow
@@ -32,7 +31,7 @@ object JsonSerializer {
                  (implicit userContext: UserContext): JsObject = {
     Json.obj(
       "name" -> JsString(project.id),
-      "metaData" -> JsonSerializers.toJsonEmptyContext(project.config.metaData),
+      "metaData" -> Json.toJson(MetaDataPlain.fromMetaData(project.config.metaData)),
       "tasks" -> Json.obj(
       "dataset" -> tasksJson[GenericDatasetSpec](project),
       "transform" -> tasksJson[TransformSpec](project),
