@@ -270,8 +270,8 @@ case class ComplexRuleDto(@Schema(description = "The rule identifier. Generated 
                           id: Option[String],
                           @Schema(description = "The operator tree.", requiredMode = RequiredMode.REQUIRED)
                           operator: InputDto,
-                          @ArraySchema(schema = new Schema(description = "The source paths that the operator tree uses. Derived from the operator, ignored on requests.",
-                            requiredMode = RequiredMode.NOT_REQUIRED, accessMode = AccessMode.READ_ONLY, implementation = classOf[String]))
+                          @ArraySchema(arraySchema = new Schema(description = "The source paths that the operator tree uses. Derived from the operator, ignored on requests.",
+                            requiredMode = RequiredMode.NOT_REQUIRED, accessMode = AccessMode.READ_ONLY), schema = new Schema(implementation = classOf[String]))
                           sourcePaths: Option[Seq[String]],
                           @Schema(description = "Label and description.", requiredMode = RequiredMode.NOT_REQUIRED, implementation = classOf[MetaDataPlain])
                           metadata: Option[MetaDataPlain],

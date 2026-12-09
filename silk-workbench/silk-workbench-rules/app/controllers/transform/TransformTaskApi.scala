@@ -27,7 +27,7 @@ import org.silkframework.runtime.plugin.{PluginContext, TaskResolver}
 import org.silkframework.runtime.resource.ResourceManager
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext}
 import org.silkframework.runtime.validation.{BadUserInputException, NotFoundException, RequestException, ValidationError, ValidationException}
-import org.silkframework.serialization.json.{JsonParseException, TransformRulePatch}
+import org.silkframework.serialization.json.{JsonParseException, RootRuleDto, TransformRuleDto, TransformRulePatch}
 import org.silkframework.serialization.json.JsonSerializers._
 import org.silkframework.util.{Identifier, IdentifierGenerator, Uri}
 import org.silkframework.workbench.utils.{ErrorResult, UnsupportedMediaTypeException}
@@ -208,6 +208,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
         content = Array(
           new Content(
             mediaType = "application/json",
+            schema = new Schema(implementation = classOf[RootRuleDto]),
             examples = Array(new ExampleObject(TransformTaskApiDoc.transformRulesJsonExample))
           ),
           new Content(
@@ -345,7 +346,9 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
   @RequestBody(
     content = Array(
       new Content(
-        mediaType = "application/json"
+        mediaType = "application/json",
+        schema = new Schema(implementation = classOf[RootRuleDto]),
+        examples = Array(new ExampleObject(TransformTaskApiDoc.transformRulesJsonExample))
       ),
       new Content(
         mediaType = "application/xml"
@@ -398,6 +401,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
         content = Array(
           new Content(
             mediaType = "application/json",
+            schema = new Schema(implementation = classOf[TransformRuleDto]),
             examples = Array(new ExampleObject(TransformTaskApiDoc.transformRuleJsonExample))
           ),
           new Content(
@@ -468,7 +472,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
         content = Array(
           new Content(
             mediaType = "application/json",
-            schema = new Schema(`type` = "object"),
+            schema = new Schema(implementation = classOf[TransformRuleDto]),
             examples = Array(new ExampleObject(TransformTaskApiDoc.updateRuleResponseExample))
           ))
       ),
@@ -486,7 +490,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
     content = Array(
       new Content(
         mediaType = "application/json",
-        schema = new Schema(`type` = "object"),
+        schema = new Schema(`type` = "object", description = "Any subset of the attributes of the mapping rule. No attribute is required."),
         examples = Array(new ExampleObject(TransformTaskApiDoc.updateRuleRequestExample))
       )
     )
@@ -594,7 +598,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
         content = Array(
           new Content(
             mediaType = "application/json",
-            schema = new Schema(`type` = "object"),
+            schema = new Schema(implementation = classOf[TransformRuleDto]),
             examples = Array(new ExampleObject(TransformTaskApiDoc.appendRuleResponseExample))
           ))
       ),
@@ -612,7 +616,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
     content = Array(
       new Content(
         mediaType = "application/json",
-        schema = new Schema(`type` = "object"),
+        schema = new Schema(implementation = classOf[TransformRuleDto]),
         examples = Array(new ExampleObject(TransformTaskApiDoc.appendRuleRequestExample))
       )
     )
@@ -755,7 +759,13 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
     description = "Copy a rule from the source transformation task specified by the query parameters and inserts it into the given target transform task specified by the path parameters.",
     responses = Array(
       new ApiResponse(
-        responseCode = "200"
+        responseCode = "200",
+        description = "The copied rule, with its new identifiers.",
+        content = Array(
+          new Content(
+            mediaType = "application/json",
+            schema = new Schema(implementation = classOf[TransformRuleDto])
+          ))
       ),
       new ApiResponse(
         responseCode = "404",
