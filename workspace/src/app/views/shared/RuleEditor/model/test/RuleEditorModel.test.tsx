@@ -10,8 +10,12 @@ import {
     FlowTransform,
     ReactFlowProvider,
 } from "react-flow-renderer";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RuleEditorContext, RuleEditorContextProps } from "../../contexts/RuleEditorContext";
+import {
+    RuleEditorEvaluationContext,
+    ruleEditorEvaluationContextDefaultValue,
+} from "../../contexts/RuleEditorEvaluationContext";
 import {
     IParameterSpecification,
     IPortSpecification,
@@ -88,6 +92,8 @@ describe("Rule editor model", () => {
         stickyNotes?: StickyNote[];
         contextOverrides?: Partial<RuleEditorContextProps>;
         instanceId?: string;
+        wrapModel?: (model: React.JSX.Element) => React.JSX.Element;
+        projectPosition?: (position: XYPosition) => XYPosition;
     }
 
     const ruleEditorModel = async ({
@@ -98,6 +104,8 @@ describe("Rule editor model", () => {
         stickyNotes = [],
         contextOverrides = {},
         instanceId = "id",
+        wrapModel = (model) => model,
+        projectPosition = (position) => position,
     }: RuleEditorModelOptions = {}) => {
         // Remove previously mounted components (needed if called multiple times in the same test)
         cleanup();
@@ -129,9 +137,11 @@ describe("Rule editor model", () => {
                     }}
                 >
                     <Provider>
-                        <RuleEditorModel>
-                            <RuleEditorModelTestComponent />
-                        </RuleEditorModel>
+                        {wrapModel(
+                            <RuleEditorModel>
+                                <RuleEditorModelTestComponent />
+                            </RuleEditorModel>,
+                        )}
                     </Provider>
                 </RuleEditorContext.Provider>,
             );
@@ -145,9 +155,7 @@ describe("Rule editor model", () => {
                 getElements(): Elements {
                     return [];
                 },
-                project(position: XYPosition): XYPosition {
-                    return position;
-                },
+                project: projectPosition,
                 setTransform(transform: FlowTransform): void {},
                 toObject(): FlowExportObject<any> {
                     return undefined as any;
@@ -541,6 +549,25 @@ describe("Rule editor model", () => {
         checkAfterAddedNodes();
 
         checkUndoAndRedo(checkBeforeAdd, checkAfterAddedNodes);
+    });
+
+    it("should project a sidebar drop position once before adding the node to model history", async () => {
+        const projectPosition = jest.fn(({ x, y }: XYPosition) => ({ x: (x - 30) / 2, y: (y - 60) / 2 }));
+        await ruleEditorModel({ operatorList: [operator("pluginA")], projectPosition });
+
+        const dropPosition = { x: 130, y: 180 };
+        await act(async () => {
+            execute().startChangeTransaction();
+            execute().addNodeByPlugin("unknown", "pluginA", dropPosition, undefined, undefined, true);
+        });
+        expect(projectPosition).toHaveBeenCalledTimes(1);
+        expect(projectPosition).toHaveBeenCalledWith(dropPosition);
+
+        checkUndoAndRedo(
+            () => expect(currentOperatorNodes()).toHaveLength(0),
+            () => expect(currentOperatorNodes()).toMatchObject([{ position: { x: 50, y: 60 } }]),
+        );
+        expect(projectPosition).toHaveBeenCalledTimes(1);
     });
 
     it("should change style and undo & redo", async () => {
@@ -951,6 +978,80 @@ describe("Rule editor model", () => {
         expect(nodeById("nodeA").position).toStrictEqual({ x: 10, y: 20 });
         expect(currentContext().unsavedChanges).toBe(false);
         expect(currentContext().savedStatePosition).toBe("current");
+    });
+
+    it("should replace highlighted nodes without changing previous canvas snapshots", async () => {
+        const saveRule = jest
+            .fn<RuleSaveResult, []>()
+            .mockReturnValueOnce({ success: false, nodeErrors: [{ nodeId: "nodeA" }] })
+            .mockReturnValueOnce({ success: false, nodeErrors: [{ nodeId: "nodeB" }] })
+            .mockReturnValueOnce({ success: true });
+        await ruleEditorModel({
+            initialRuleNodes: [node({ nodeId: "nodeA" }), node({ nodeId: "nodeB" })],
+            contextOverrides: { saveRule },
+        });
+
+        const originalNode = nodeById("nodeA");
+        await act(async () => {
+            await currentContext().saveRule();
+        });
+        const highlightedNodeA = nodeById("nodeA");
+        expect(highlightedNodeA.data.intent).toBe("danger");
+        expect(originalNode.data.intent).toBeUndefined();
+
+        await act(async () => {
+            await currentContext().saveRule();
+        });
+        const highlightedNodeB = nodeById("nodeB");
+        expect(nodeById("nodeA").data.intent).toBeUndefined();
+        expect(highlightedNodeA.data.intent).toBe("danger");
+        expect(highlightedNodeB.data.intent).toBe("danger");
+
+        await act(async () => {
+            await currentContext().saveRule();
+        });
+        expect(nodeById("nodeB").data.intent).toBeUndefined();
+        expect(highlightedNodeB.data.intent).toBe("danger");
+        expect(currentContext().canUndo).toBe(false);
+    });
+
+    it("should replace the evaluation root node when starting and stopping its animation", async () => {
+        const EvaluationControls = ({ children }: React.PropsWithChildren) => {
+            const [running, setRunning] = React.useState(false);
+            return (
+                <RuleEditorEvaluationContext.Provider
+                    value={{
+                        ...ruleEditorEvaluationContextDefaultValue,
+                        evaluationRootNode: () => "nodeA",
+                        evaluationRunning: running,
+                    }}
+                >
+                    <button type="button" onClick={() => setRunning((value) => !value)}>
+                        Toggle evaluation
+                    </button>
+                    {children}
+                </RuleEditorEvaluationContext.Provider>
+            );
+        };
+        await ruleEditorModel({
+            initialRuleNodes: [node({ nodeId: "nodeA" }), node({ nodeId: "nodeB" })],
+            wrapModel: (model) => <EvaluationControls>{model}</EvaluationControls>,
+        });
+
+        const originalRoot = nodeById("nodeA");
+        const otherNode = nodeById("nodeB");
+        const toggle = screen.getByRole("button", { name: "Toggle evaluation" });
+        fireEvent.click(toggle);
+        const animatedRoot = nodeById("nodeA");
+        expect(animatedRoot.data.animated).toBe(true);
+        expect(originalRoot.data.animated).toBeUndefined();
+        expect(nodeById("nodeB")).toBe(otherNode);
+
+        fireEvent.click(toggle);
+        expect(nodeById("nodeA").data.animated).toBe(false);
+        expect(animatedRoot.data.animated).toBe(true);
+        expect(currentContext().unsavedChanges).toBe(false);
+        expect(currentContext().canUndo).toBe(false);
     });
 
     it("should keep save warning messages after a successful save triggers a model reinitialization", async () => {
@@ -1709,7 +1810,7 @@ describe("Rule editor model", () => {
         expect(currentOperatorNodes().find((op) => op.nodeId === nodeId)?.inputs).toStrictEqual(inputs);
     };
 
-    it("should remove an existing edge when a new edge is connected to the same port", async () => {
+    it("should undo and redo replacement of an occupied input as a single edit", async () => {
         await ruleEditorModel({
             initialRuleNodes: [
                 node({ nodeId: "nodeA" }),
@@ -1722,15 +1823,18 @@ describe("Rule editor model", () => {
             nodeHasInputs("nodeC", ["nodeA"]);
             nodeHasInputs("nodeD", ["nodeB"]);
             expect(currentContext().elements).toHaveLength(6);
+            expect(currentContext().unsavedChanges).toBe(false);
         };
         beforeEditCheck();
         act(() => {
+            currentContext().executeModelEditOperation.startChangeTransaction();
             currentContext().executeModelEditOperation.addEdge("nodeB", "nodeC", "0");
         });
         const afterEditCheck = () => {
             nodeHasInputs("nodeC", ["nodeB"]);
             nodeHasInputs("nodeD", []);
             expect(currentContext().elements).toHaveLength(5);
+            expect(currentContext().unsavedChanges).toBe(true);
         };
         afterEditCheck();
         checkUndoAndRedo(beforeEditCheck, afterEditCheck);

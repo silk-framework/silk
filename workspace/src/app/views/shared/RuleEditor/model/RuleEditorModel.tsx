@@ -1989,37 +1989,29 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         highlightColor?: NodeContentProps<any>["highlightColor"];
     };
     const highlightNodes = (nodeIds: string[], highlightState: HighlightState, removeExistingHighlighting: boolean) => {
-        const currentHighlighting = (node: RuleEditorNode): HighlightState => {
-            return {
-                intent: node.data.intent,
-                highlightColor: node.data.highlightColor,
-            };
-        };
         const nodeIdSet = new Set(nodeIds);
         changeElementsInternal((elements) =>
-            elements.map((el) => {
-                if (utils.isNode(el)) {
-                    const node = utils.asNode(el)!!;
-                    if (nodeIdSet.has(node.id)) {
-                        const currentHighlightingState = currentHighlighting(node);
-                        node.data = {
-                            ...node.data,
-                            intent: removeExistingHighlighting
-                                ? highlightState.intent
-                                : (highlightState.intent ?? currentHighlightingState.intent),
-                            highlightColor: removeExistingHighlighting
-                                ? highlightState.highlightColor
-                                : (highlightState.highlightColor ?? currentHighlightingState.highlightColor),
-                        };
-                    } else if (removeExistingHighlighting) {
-                        node.data = {
-                            ...node.data,
-                            intent: undefined,
-                            highlightColor: undefined,
-                        };
-                    }
+            elements.map((element) => {
+                const node = utils.asNode(element);
+                if (!node) {
+                    return element;
                 }
-                return el;
+                const highlighted = nodeIdSet.has(node.id);
+                if (!highlighted && !removeExistingHighlighting) {
+                    return node;
+                }
+                const nextHighlight: HighlightState = highlighted ? highlightState : {};
+                const { intent, highlightColor } = nextHighlight;
+                return {
+                    ...node,
+                    data: {
+                        ...node.data,
+                        intent: removeExistingHighlighting ? intent : (intent ?? node.data.intent),
+                        highlightColor: removeExistingHighlighting
+                            ? highlightColor
+                            : (highlightColor ?? node.data.highlightColor),
+                    },
+                };
             }),
         );
     };
@@ -2027,16 +2019,15 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     const clearHighlighting = (nodeIds?: string[]) => {
         const ids = new Set(nodeIds ?? []);
         changeElementsInternal((elements) =>
-            elements.map((el) => {
-                if (utils.isNode(el) && (!nodeIds || ids.has(el.id))) {
-                    const node = utils.asNode(el)!!;
-                    node.data = {
-                        ...node.data,
-                        intent: undefined,
-                        highlightColor: undefined,
+            elements.map((element) => {
+                const node = utils.asNode(element);
+                if (node && (!nodeIds || ids.has(node.id))) {
+                    return {
+                        ...node,
+                        data: { ...node.data, intent: undefined, highlightColor: undefined },
                     };
                 }
-                return el;
+                return element;
             }),
         );
     };
@@ -2151,19 +2142,17 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     };
 
     React.useEffect(() => {
-        //make the current node id animated
-        changeElementsInternal((els) => {
-            const currentSubtreeNodeId = ruleEvaluationContext.evaluationRootNode();
-            return els.map((el) => {
-                if (el.id === currentSubtreeNodeId) {
-                    el.data = {
-                        ...el.data,
-                        animated: ruleEvaluationContext.evaluationRunning,
-                    };
-                }
-                return el;
-            });
-        });
+        const evaluationRootNodeId = ruleEvaluationContext.evaluationRootNode();
+        changeElementsInternal((elements) =>
+            elements.map((element) =>
+                element.id === evaluationRootNodeId
+                    ? {
+                          ...element,
+                          data: { ...element.data, animated: ruleEvaluationContext.evaluationRunning },
+                      }
+                    : element,
+            ),
+        );
     }, [ruleEvaluationContext.evaluationRunning]);
 
     /** Convert to rule operator nodes. Only this representation should be handed outside of this component. */

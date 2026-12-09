@@ -864,9 +864,8 @@ describe("RuleBlockEditor", () => {
     });
 
     it("should create the logical input port and a dropped node instance when the create dialog is confirmed after a drop request", async () => {
-        const editor = await renderRuleBlockEditor({
-            ports: [createPersistedPort({ id: "existingPort", label: "Existing input", displayOrder: 1 })],
-        });
+        const existingPort = createPersistedPort({ id: "existingPort", label: "Existing input", displayOrder: 1 });
+        const editor = await renderRuleBlockEditor({ ports: [existingPort] });
 
         await act(async () => {
             expect(
@@ -874,6 +873,8 @@ describe("RuleBlockEditor", () => {
             ).toBe(true);
         });
         await waitFor(() => expect(editor.getInputPortDialogProps()).toBeDefined());
+        expect(editor.mockRuleEditorApi.executeExternalRuleModelChange).not.toHaveBeenCalled();
+        expect(editor.mockRuleEditorApi.addNodeByPlugin).not.toHaveBeenCalled();
 
         await act(async () => {
             editor.getInputPortDialogProps()!.onSubmit({
@@ -887,6 +888,12 @@ describe("RuleBlockEditor", () => {
         expect(editor.mockRuleEditorApi.startChangeTransaction).toHaveBeenCalledTimes(1);
         expect(editor.mockRuleEditorApi.executeExternalRuleModelChange).toHaveBeenCalledTimes(1);
         expect(editor.mockRuleEditorApi.addNodeByPlugin).toHaveBeenCalledTimes(1);
+        expect(editor.mockRuleEditorApi.startChangeTransaction.mock.invocationCallOrder[0]).toBeLessThan(
+            editor.mockRuleEditorApi.executeExternalRuleModelChange.mock.invocationCallOrder[0],
+        );
+        expect(editor.mockRuleEditorApi.executeExternalRuleModelChange.mock.invocationCallOrder[0]).toBeLessThan(
+            editor.mockRuleEditorApi.addNodeByPlugin.mock.invocationCallOrder[0],
+        );
         const createdPortId = editor.mockRuleEditorApi.addNodeByPlugin.mock.calls[0][3].portId;
         expect(typeof createdPortId).toBe("string");
 
@@ -909,7 +916,7 @@ describe("RuleBlockEditor", () => {
         );
         expect(editor.getRuleEditorProps().captureExternalSavedState?.()).toStrictEqual({
             ports: [
-                createPersistedPort({ id: "existingPort", label: "Existing input", displayOrder: 1 }),
+                existingPort,
                 ruleTestHelper.createRuleBlockPort({
                     id: createdPortId,
                     label: "Created by drop",
@@ -918,6 +925,14 @@ describe("RuleBlockEditor", () => {
                     deprecated: false,
                 }),
             ],
+            inputExamples: [],
+        });
+
+        await act(async () => {
+            externalChange.undo();
+        });
+        expect(editor.getRuleEditorProps().captureExternalSavedState?.()).toStrictEqual({
+            ports: [existingPort],
             inputExamples: [],
         });
     });

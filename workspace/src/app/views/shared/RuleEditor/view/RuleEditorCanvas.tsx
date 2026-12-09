@@ -426,9 +426,9 @@ export const RuleEditorCanvas = () => {
         );
     };
 
-    // Fired when clicked on any elements, e.g. edge or node. Used to show the edge menu.
+    // Reserve Alt/Option-click for multi-selection.
     const onElementClick = React.useCallback((event: ReactMouseEvent, element: Node | Edge) => {
-        if (modelContext.isReadOnly()) {
+        if (event.altKey || modelContext.isReadOnly()) {
             return;
         }
         if (modelUtils.isEdge(element)) {
