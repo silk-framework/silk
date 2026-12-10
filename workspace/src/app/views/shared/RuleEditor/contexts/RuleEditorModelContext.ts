@@ -9,6 +9,13 @@ import {
 import { ExternalRuleModelChangeCallbacks, RuleEditorElement, RuleEditorNode } from "../model/RuleEditorModel.typings";
 import { NodeDimensions } from "@eccenca/gui-elements";
 
+export interface RuleEditorSelection {
+    node: ReadonlySet<string>;
+    edge: ReadonlySet<string>;
+}
+
+export const emptySelection: RuleEditorSelection = { node: new Set(), edge: new Set() };
+
 /**
  * The rule editor model context that contains objects and methods related to the rule model of the editor, i.e.
  * of the underlying nodes and edges that are displayed in the visual editor.
@@ -21,7 +28,7 @@ export interface RuleEditorModelContextProps {
     elements: RuleEditorElement[];
     nodes: RuleEditorNode[];
     edges: Edge[];
-    selectedElements: RuleEditorElement[];
+    selection: RuleEditorSelection;
     applySelectionChanges: (changes: NodeSelectionChange[], kind: "node" | "edge") => void;
     /** Increases whenever the complete rule model has been rebuilt. */
     initializationGeneration: number;
@@ -82,7 +89,6 @@ export interface RuleEditorModelContextProps {
     ) => void;
     /** The ID of the rule editor canvas element. */
     canvasId: string;
-    updateSelectedElements: (elements: RuleEditorElement[]) => void;
     /** Notification that is shown below the canvas. */
     notification?: React.JSX.Element;
 }
@@ -170,7 +176,7 @@ export const ruleEditorModelContextDefaultValue: RuleEditorModelContextProps = {
     elements: [],
     nodes: [],
     edges: [],
-    selectedElements: [],
+    selection: emptySelection,
     applySelectionChanges: NOP,
     initializationGeneration: 0,
     initializing: false,
@@ -186,7 +192,6 @@ export const ruleEditorModelContextDefaultValue: RuleEditorModelContextProps = {
     saveWarningMessages: [],
     unsavedChanges: false,
     copiedNodesCount: 0,
-    updateSelectedElements: () => {},
     executeModelEditOperation: ruleEditorModelActionsDefaultValue,
     undo: () => false,
     canUndo: false,

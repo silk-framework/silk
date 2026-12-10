@@ -50,6 +50,11 @@ let modelContext: RuleEditorModelContextProps | undefined;
 const currentContext = () => modelContext as RuleEditorModelContextProps;
 const execute = () => currentContext().executeModelEditOperation;
 const moveNode = (nodeId: string, position: XYPosition) => execute().moveNodePositions(new Map([[nodeId, position]]));
+const selectIds = (kind: "node" | "edge", ids: string[]) =>
+    currentContext().applySelectionChanges(
+        ids.map((id) => ({ type: "select", id, selected: true })),
+        kind,
+    );
 const modelUtils = ruleEditorModelUtilsFactory();
 const isDebugLoggingEnabled = () => process.env.DEBUG === "true";
 const nodeById = (nodeId: string) => {
@@ -320,11 +325,7 @@ describe("Rule editor model", () => {
         });
 
         act(() => {
-            currentContext().updateSelectedElements(
-                currentContext().elements.filter(
-                    (element) => modelUtils.isNode(element) && selectedNodeIds.includes(element.id),
-                ),
-            );
+            selectIds("node", selectedNodeIds);
         });
 
         const copyEvent = await dispatchClipboardEvent("copy", clipboardStore.clipboardData);
@@ -1385,19 +1386,37 @@ describe("Rule editor model", () => {
                 node({ nodeId: "nodeD", inputs: ["nodeC"] }),
             ],
         });
+        const survivingEdge = currentContext().edges.find(({ source }) => source === "nodeC")!;
         act(() => {
-            currentContext().updateSelectedElements(currentContext().elements);
+            selectIds(
+                "node",
+                currentContext().nodes.map(({ id }) => id),
+            );
+            selectIds(
+                "edge",
+                currentContext().edges.map(({ id }) => id),
+            );
             execute().deleteNodes(["nodeA"]);
         });
 
-        expect(modelUtils.elementNodes(currentContext().selectedElements).map(({ id }) => id)).toEqual([
-            "nodeB",
-            "nodeC",
-            "nodeD",
-        ]);
-        expect(
-            modelUtils.elementEdges(currentContext().selectedElements).map(({ source, target }) => [source, target]),
-        ).toEqual([["nodeC", "nodeD"]]);
+        expect(currentContext().selection.node).toEqual(new Set(["nodeB", "nodeC", "nodeD"]));
+        expect(currentContext().selection.edge).toEqual(new Set([survivingEdge.id]));
+    });
+
+    it("keeps a node selected when an edge with the same ID is removed", async () => {
+        await ruleEditorModel({
+            initialRuleNodes: [node({ nodeId: "1" }), node({ nodeId: "target", inputs: ["1"] })],
+        });
+        const [edge] = currentContext().edges;
+        expect(edge.id).toBe("1");
+        act(() => {
+            selectIds("node", ["1"]);
+            selectIds("edge", [edge.id]);
+        });
+        expect(currentContext().selection.edge).toEqual(new Set([edge.id]));
+        act(() => execute().deleteSelection([], [edge.id]));
+        expect(currentContext().selection.node).toEqual(new Set(["1"]));
+        expect(currentContext().selection.edge.size).toBe(0);
     });
 
     it.each(["edge-only selection", "deleted selection"])(
@@ -1425,9 +1444,12 @@ describe("Rule editor model", () => {
             clipboardStore.clipboardData.setData("text/plain", "1.");
             act(() => {
                 if (selection === "edge-only selection") {
-                    currentContext().updateSelectedElements(currentContext().edges);
+                    selectIds(
+                        "edge",
+                        currentContext().edges.map(({ id }) => id),
+                    );
                 } else {
-                    currentContext().updateSelectedElements([nodeById("nodeA")]);
+                    selectIds("node", ["nodeA"]);
                     execute().deleteNodes(["nodeA"]);
                 }
             });
@@ -1479,9 +1501,7 @@ describe("Rule editor model", () => {
         });
 
         act(() => {
-            currentContext().updateSelectedElements(
-                currentContext().elements.filter((element) => modelUtils.isNode(element) && element.id === "nodeA"),
-            );
+            selectIds("node", ["nodeA"]);
         });
 
         const copyEvent = await dispatchClipboardEvent("copy", clipboardStore.clipboardData);

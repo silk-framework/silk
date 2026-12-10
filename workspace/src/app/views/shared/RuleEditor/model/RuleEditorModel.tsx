@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { Edge, NodeSelectionChange, ReactFlowInstance, useNodesInitialized, XYPosition } from "@xyflow/react";
-import { RuleEditorModelContext } from "../contexts/RuleEditorModelContext";
+import { emptySelection, RuleEditorModelContext, RuleEditorSelection } from "../contexts/RuleEditorModelContext";
 import { RuleEditorContext, RuleEditorContextProps } from "../contexts/RuleEditorContext";
 import { IOperatorCreateContext, IOperatorNodeOperations, ruleEditorModelUtilsFactory } from "./RuleEditorModel.utils";
 import { useTranslation } from "react-i18next";
@@ -151,9 +151,8 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     }>();
     /** ID of the rule editor canvas. This is needed for the auto-layout operation. */
     const canvasId = `ruleEditor-react-flow-canvas-${ruleEditorContext.instanceId}`;
-    /** when a node is clicked the selected nodes appears here */
-    const [selectedElements, setSelectedElements] = React.useState<RuleEditorElement[]>([]);
-    const currentSelection = React.useRef<RuleEditorElement[]>([]);
+    const [selection, setSelection] = React.useState(emptySelection);
+    const currentSelection = React.useRef(selection);
     const [copiedNodesCount, setCopiedNodesCount] = React.useState<number>(0);
     // Flag if the rule has already been changed once
     const [savedOnce, setSavedOnce] = React.useState(false);
@@ -193,48 +192,51 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         }
     }, []);
 
-    const updateSelectedElements = React.useCallback(
-        (selection: RuleEditorElement[], shouldClearTextSelection = true) => {
-            if (shouldClearTextSelection) {
-                clearTextSelection();
-            }
-            currentSelection.current = selection;
-            setSelectedElements(selection);
-        },
-        [clearTextSelection],
-    );
+    const updateSelection = (next: RuleEditorSelection) => {
+        currentSelection.current = next;
+        setSelection(next);
+    };
+
+    const selectElements = (nodes: RuleEditorNode[], edges: Edge[] = []) => {
+        clearTextSelection();
+        updateSelection({ node: new Set(nodes.map(({ id }) => id)), edge: new Set(edges.map(({ id }) => id)) });
+    };
 
     const updateElements = (nextElements: RuleEditorElement[]) => {
         current.elements = nextElements;
-        const selection = currentSelection.current;
-        if (selection.length) {
-            // Node and edge IDs can overlap, so resolve membership separately for each kind.
-            const nodeIds = new Set<string>();
-            const edgeIds = new Set<string>();
+        const selected = currentSelection.current;
+        if (selected.node.size || selected.edge.size) {
+            const surviving = { node: new Set<string>(), edge: new Set<string>() };
             for (const element of nextElements) {
-                (utils.isNode(element) ? nodeIds : edgeIds).add(element.id);
+                const kind = utils.isNode(element) ? "node" : "edge";
+                if (selected[kind].has(element.id)) {
+                    surviving[kind].add(element.id);
+                }
             }
-            const survivingSelection = selection.filter((element) =>
-                (utils.isNode(element) ? nodeIds : edgeIds).has(element.id),
-            );
-            if (survivingSelection.length !== selection.length) {
-                updateSelectedElements(survivingSelection, false);
+            if (surviving.node.size !== selected.node.size || surviving.edge.size !== selected.edge.size) {
+                updateSelection(surviving);
             }
         }
         setElements(nextElements);
     };
 
-    const applySelectionChanges = (changes: NodeSelectionChange[], kind: "node" | "edge") => {
+    const applySelectionChanges = (changes: NodeSelectionChange[], kind: keyof RuleEditorSelection) => {
         if (!changes.length) {
             return;
         }
-        const changesById = new Map(changes.map(({ id, selected }) => [id, selected]));
-        const isCurrentKind = kind === "node" ? utils.isNode : utils.isEdge;
-        const selection = currentSelection.current.filter(
-            (element) => !isCurrentKind(element) || !changesById.has(element.id),
-        );
-        const affected = current.elements.filter((element) => isCurrentKind(element) && changesById.get(element.id));
-        updateSelectedElements([...selection, ...affected]);
+        const selected = currentSelection.current;
+        const ids = new Set(selected[kind]);
+        const elements = kind === "node" ? utils.elementNodes(current.elements) : utils.elementEdges(current.elements);
+        const existingIds = new Set(elements.map(({ id }) => id));
+        for (const change of changes) {
+            if (change.selected && existingIds.has(change.id)) {
+                ids.add(change.id);
+            } else {
+                ids.delete(change.id);
+            }
+        }
+        clearTextSelection();
+        updateSelection({ ...selected, [kind]: ids });
     };
 
     React.useEffect(() => {
@@ -274,10 +276,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             ) {
                 return;
             }
-            copyNodes(
-                utils.elementNodes(currentSelection.current).map(({ id }) => id),
-                e,
-            );
+            copyNodes([...currentSelection.current.node], e);
         };
         window.addEventListener("paste", handlePaste);
         window.addEventListener("copy", handleCopy);
@@ -286,14 +285,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             window.removeEventListener("paste", handlePaste);
             window.removeEventListener("copy", handleCopy);
         };
-    }, [
-        nodeParameters,
-        ruleEditorContext.operatorList,
-        reactFlowInstance,
-        ruleEditorContext.readOnlyMode,
-        selectedElements,
-        hotkeyContext.hotKeysDisabled,
-    ]);
+    }, [nodeParameters, ruleEditorContext, reactFlowInstance, hotkeyContext.hotKeysDisabled]);
 
     const edgeType = (ruleOperatorNode?: RuleEditorValidationOperatorNode) => {
         if (ruleOperatorNode) {
@@ -330,7 +322,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         invalidatePendingEdits();
         setInitializing(true);
         updateElements([]);
-        updateSelectedElements([]);
+        selectElements([]);
     }, [ruleEditorContext.projectId, ruleEditorContext.editedItemId]);
 
     React.useEffect(() => {
@@ -673,7 +665,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 });
                 return currentElements;
             });
-            updateSelectedElements([]);
+            selectElements([]);
         }
         updateCanUndo();
         updateCanRedo();
@@ -1413,7 +1405,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                     elements,
                 );
                 if (updatedElements !== elements) {
-                    updateSelectedElements([stickyNoteNode]);
+                    selectElements([stickyNoteNode]);
                 }
                 return updatedElements;
             });
@@ -1788,7 +1780,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                         RuleModelChangesFactory.addNodes(newNodes),
                         withExternalChange,
                     );
-                    updateSelectedElements([...newNodes, ...newEdges]);
+                    selectElements(newNodes, newEdges);
                     return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addEdges(newEdges), withNodes);
                 });
             }
@@ -1915,7 +1907,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 }
             });
             const withNodes = addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addNodes(newNodes), els);
-            updateSelectedElements([...newNodes, ...newEdges]);
+            selectElements(newNodes, newEdges);
             return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addEdges(newEdges), withNodes);
         });
     };
@@ -2432,7 +2424,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             highlightId: ruleEditorContext.initialHighlighting?.nodeIds[0],
         };
         updateElements([...nodes, ...edges, ...stickyNodeElements]);
-        updateSelectedElements([]);
+        selectElements([]);
         setNotification(undefined);
         setInitializationGeneration(generation);
         utils.initNodeBaseIds([...nodes, ...stickyNodeElements]);
@@ -2560,7 +2552,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 elements,
                 nodes,
                 edges,
-                selectedElements,
+                selection,
                 applySelectionChanges,
                 initializationGeneration,
                 isReadOnly,
@@ -2581,7 +2573,6 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 resetToSavedStateClearsHistory: !!savedRuleState.current && !savedStateCanBeRestoredFromHistory(),
                 savedStatePosition,
                 canvasId,
-                updateSelectedElements,
                 copiedNodesCount,
                 executeModelEditOperation: {
                     startChangeTransaction,

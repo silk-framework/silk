@@ -106,13 +106,7 @@ export const RuleEditorCanvas = () => {
         ruleEditorUiContext.readOnly || modelContext.readOnly || modelContext.initializing || modelContext.saving;
     const disableHotkeys = hotKeysDisabled || isOpen || ruleEditorUiContext.modalShown || editingDisabled;
 
-    const { selectedNodes, selectedEdges } = React.useMemo(
-        () => ({
-            selectedNodes: new Set(modelUtils.elementNodes(modelContext.selectedElements).map(({ id }) => id)),
-            selectedEdges: new Set(modelUtils.elementEdges(modelContext.selectedElements).map(({ id }) => id)),
-        }),
-        [modelContext.selectedElements],
-    );
+    const { node: selectedNodeIds, edge: selectedEdgeIds } = modelContext.selection;
     const nodes = React.useMemo(
         () =>
             modelContext.nodes.map((node) => {
@@ -125,14 +119,14 @@ export const RuleEditorCanvas = () => {
                     measured: preview?.measured ?? node.measured,
                     position: preview?.position ?? node.position,
                     dragging: !!preview?.position,
-                    selected: selectedNodes.has(node.id),
+                    selected: selectedNodeIds.has(node.id),
                 };
             }),
-        [modelContext.initializationGeneration, modelContext.nodes, previews, selectedNodes],
+        [modelContext.initializationGeneration, modelContext.nodes, previews, selectedNodeIds],
     );
     const edges = React.useMemo(
-        () => modelContext.edges.map((edge) => ({ ...edge, selected: selectedEdges.has(edge.id) })),
-        [modelContext.edges, selectedEdges],
+        () => modelContext.edges.map((edge) => ({ ...edge, selected: selectedEdgeIds.has(edge.id) })),
+        [modelContext.edges, selectedEdgeIds],
     );
 
     React.useLayoutEffect(() => {
@@ -215,7 +209,7 @@ export const RuleEditorCanvas = () => {
         hotkey: "mod+d",
         handler: (e) => {
             e.preventDefault && e.preventDefault();
-            const nodeIds = [...selectedNodes];
+            const nodeIds = [...selectedNodeIds];
             if (nodeIds.length > 0) {
                 cloneNodes(nodeIds);
             }
@@ -471,14 +465,14 @@ export const RuleEditorCanvas = () => {
         if (modelContext.isReadOnly()) {
             return;
         }
-        const nodeIds = [...selectedNodes];
+        const nodeIds = [...selectedNodeIds];
         event.preventDefault();
         setContextMenu(
             <SelectionMenu
                 position={{ x: event.clientX, y: event.clientY }}
                 onClose={() => setContextMenu(null)}
                 removeSelection={() => {
-                    deleteSelection(nodeIds, [...selectedEdges]);
+                    deleteSelection(nodeIds, [...selectedEdgeIds]);
                 }}
                 cloneSelection={() => {
                     cloneNodes(nodeIds);
@@ -491,7 +485,7 @@ export const RuleEditorCanvas = () => {
     };
 
     const onNodeContextMenu = (event: ReactMouseEvent, node: Node) => {
-        if (selectedNodes.has(node.id)) {
+        if (selectedNodeIds.has(node.id)) {
             // Open selection context menu when opening context menu on selected node
             onSelectionContextMenu(event);
         }
