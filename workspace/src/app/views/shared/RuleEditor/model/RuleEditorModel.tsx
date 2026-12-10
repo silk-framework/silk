@@ -1995,16 +1995,35 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         }
     };
 
+    const collectNodePositionChanges = (
+        elements: RuleEditorElement[],
+        positions: ReadonlyMap<string, XYPosition>,
+    ): ChangeNodePosition[] => {
+        const operations: ChangeNodePosition[] = [];
+        for (const element of elements) {
+            if (!utils.isNode(element)) {
+                continue;
+            }
+            const position = positions.get(element.id);
+            if (position && (element.position.x !== position.x || element.position.y !== position.y)) {
+                operations.push({
+                    type: "Change node position",
+                    nodeId: element.id,
+                    from: element.position,
+                    to: position,
+                });
+            }
+        }
+        return operations;
+    };
+
     const moveNodePositions = (positions: ReadonlyMap<string, XYPosition>) => {
         changeElementsInternal((elements) => {
-            const operations: ChangeNodePosition[] = [];
-            for (const [nodeId, position] of positions) {
-                const node = utils.nodeById(elements, nodeId);
-                if (node && (node.position.x !== position.x || node.position.y !== position.y)) {
-                    operations.push({ type: "Change node position", nodeId, from: node.position, to: position });
-                }
+            if (isReadOnly() || !positions.size) {
+                return elements;
             }
-            if (!operations.length || isReadOnly()) {
+            const operations = collectNodePositionChanges(elements, positions);
+            if (!operations.length) {
                 return elements;
             }
             startChangeTransaction();
@@ -2092,25 +2111,14 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     const autoLayoutInternal = (addChangeHistory: boolean, startTransaction: boolean): void => {
         const elements = current.elements;
         const newLayout = utils.autoLayout(elements, reactFlowInstance?.getZoom() ?? 1, canvasId);
-        const changeNodePositionOperations: ChangeNodePosition[] = [];
-        utils.elementNodes(elements).forEach((node) => {
-            const newPosition = newLayout.get(node.id);
-            if (newPosition && (newPosition.x !== node.position.x || newPosition.y !== node.position.y)) {
-                changeNodePositionOperations.push({
-                    type: "Change node position",
-                    nodeId: node.id,
-                    from: node.position,
-                    to: newPosition,
-                });
-            }
-        });
-        if (!changeNodePositionOperations.length) {
+        const operations = collectNodePositionChanges(elements, newLayout);
+        if (!operations.length) {
             return;
         }
         if (startTransaction) {
             startChangeTransaction();
         }
-        const changes = { operations: changeNodePositionOperations };
+        const changes = { operations };
         changeElementsInternal((elements) =>
             addChangeHistory
                 ? addAndExecuteRuleModelChangeInternal(changes, elements)
