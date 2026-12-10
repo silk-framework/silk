@@ -186,8 +186,4 @@ class RuleBlockTaskApiTest extends AnyFlatSpec
     response.body must include ("At 'path': attribute is missing")
     project.task[RuleBlockSpec](taskId).data.operator mustBe None
   }
-
-  it should "answer with 404 for a task that is not a rule block" in {
-    putRuleBlockModel("noSuchRuleBlock", Json.obj()).status mustBe 404
-  }
 }

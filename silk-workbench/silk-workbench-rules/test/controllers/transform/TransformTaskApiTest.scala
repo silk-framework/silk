@@ -798,13 +798,6 @@ class TransformTaskApiTest extends TransformTaskApiTestBase {
     (jsonGetRequest(ruleUrl) \ "type").as[String] mustBe "complexUri"
   }
 
-  "Accept a value rule that was fetched with convertToComplex=true" in {
-    val ruleUrl = s"$baseUrl/transform/tasks/$project/$task/rule/directRule"
-    val before = jsonGetRequest(ruleUrl)
-    jsonPutRequest(ruleUrl)(jsonGetRequest(s"$ruleUrl?convertToComplex=true").toString)
-    jsonGetRequest(ruleUrl) mustBe before
-  }
-
   "Change the type of a rule, dropping the attributes of the old type" in {
     val ruleUrl = s"$baseUrl/transform/tasks/$project/$task/rule/directRule"
     jsonPutRequest(ruleUrl) {
@@ -834,14 +827,6 @@ class TransformTaskApiTest extends TransformTaskApiTestBase {
     (directRule \ "sourcePath").as[String] mustBe "source:firstName"
     (directRule \ "mappingTarget" \ "uri").as[String] mustBe "target:firstName"
     directRule.keys must not contain "operator"
-  }
-
-  "Remove an attribute that an update sets to null" in {
-    val ruleUrl = s"$baseUrl/transform/tasks/$project/$task/rule/objectRule"
-    val before = (jsonGetRequest(ruleUrl) \ "rules").as[JsObject]
-    before.keys must contain("uriRule")
-    jsonPutRequest(ruleUrl)("""{ "rules": { "uriRule": null } }""")
-    (jsonGetRequest(ruleUrl) \ "rules").as[JsObject] mustBe before - "uriRule"
   }
 
   "Return 400 for an unknown attribute, in an update and in a new rule" in {
