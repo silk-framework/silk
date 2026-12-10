@@ -2,6 +2,7 @@ package controllers.ruleBlock
 
 import controllers.core.UserContextActions
 import controllers.core.util.ControllerUtilsTrait
+import controllers.util.SerializationUtils
 import io.swagger.v3.oas.annotations.enums.ParameterIn
 import io.swagger.v3.oas.annotations.media.{Content, Schema}
 import io.swagger.v3.oas.annotations.parameters.RequestBody
@@ -12,9 +13,11 @@ import org.silkframework.rule.evaluation.RuleBlockEvaluation
 import org.silkframework.rule.{RuleBlockModel, RuleBlockSpec}
 import org.silkframework.runtime.plugin.PluginContext
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext}
+import org.silkframework.runtime.validation.ValidationException
 import org.silkframework.serialization.json.JsonSerializers.RuleBlockContentJsonFormat
 import org.silkframework.serialization.json.LinkingSerializers.ValueJsonFormat
 import org.silkframework.util.Identifier
+import org.silkframework.workbench.utils.ErrorResult
 import play.api.libs.json.{JsArray, JsValue}
 import play.api.mvc.{Action, InjectedController}
 
@@ -110,11 +113,16 @@ class RuleBlockTaskApi @Inject()() extends InjectedController with UserContextAc
                         taskId: String): Action[JsValue] = RequestUserContextAction(parse.json) { implicit request => implicit userContext =>
     val project = getProject(projectId)
     project.task[RuleBlockSpec](taskId)
-    implicit val readContext: ReadContext = ReadContext.fromProject(project)
+    implicit val readContext: ReadContext = SerializationUtils.taskUpdateReadContext(project, taskId)
 
-    // Not wrapped: a validation error keeps the operator id that the editor highlights
-    val ruleBlockModel = RuleBlockContentJsonFormat.read(request.body)
-    project.updateTask(Identifier(taskId), RuleBlockSpec(ruleBlockModel))
-    NoContent
+    try {
+      val ruleBlockModel = RuleBlockContentJsonFormat.read(request.body)
+      project.updateTask(Identifier(taskId), RuleBlockSpec(ruleBlockModel))
+      NoContent
+    } catch {
+      // The issues keep the operator ids that the editor highlights
+      case ex: ValidationException =>
+        ErrorResult.validation(BAD_REQUEST, "Invalid rule block model", ex.errors)
+    }
   }
 }

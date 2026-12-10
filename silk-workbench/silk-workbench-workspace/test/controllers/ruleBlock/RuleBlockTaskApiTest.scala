@@ -5,9 +5,11 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.must.Matchers
 import org.silkframework.config.MetaData
 import org.silkframework.rule.input.{InputPortInput, TransformInput, Transformer}
+import org.silkframework.rule.plugins.transformer.value.ConstantTransformer
 import org.silkframework.rule.{RuleBlockInputExample, RuleBlockModel, RuleBlockPort, RuleBlockSpec}
 import org.silkframework.runtime.plugin.PluginContext
 import org.silkframework.runtime.serialization.WriteContext
+import org.silkframework.runtime.templating.{TemplateVariable, TemplateVariables, VariableScope}
 import org.silkframework.serialization.json.JsonSerialization
 import org.silkframework.util.Identifier
 import org.silkframework.workspace.SingleProjectWorkspaceProviderTestTrait
@@ -193,6 +195,29 @@ class RuleBlockTaskApiTest extends AnyFlatSpec
     wrapped.status mustBe 400
     wrapped.body must include ("unknown attribute(s): ruleBlockModel")
 
+    // Validation errors are a 400 whose issues name the operator
+    val unknownFunction = putRuleBlockModel(taskId, Json.obj("operatorTree" -> Json.obj("type" -> "transformInput",
+      "id" -> "unknownNode", "function" -> "doesNotExist", "inputs" -> Json.arr(), "parameters" -> Json.obj())))
+    unknownFunction.status mustBe 400
+    (unknownFunction.json \ "issues" \ 0 \ "id").as[String] mustBe "unknownNode"
+
+    val duplicateDisplayOrders = putRuleBlockModel(taskId, Json.obj("ports" -> Json.arr(
+      Json.obj("id" -> "a", "label" -> "A", "displayOrder" -> 1),
+      Json.obj("id" -> "b", "label" -> "B", "displayOrder" -> 1))))
+    duplicateDisplayOrders.status mustBe 400
+    (duplicateDisplayOrders.json \ "issues" \ 0 \ "message").as[String] must include ("Duplicate rule block port display orders")
+
     project.task[RuleBlockSpec](taskId).data.ruleBlockModel mustBe stored
+  }
+
+  it should "resolve templates against the execution variables of the task" in {
+    val taskId = "ruleBlockWithExecutionVariables"
+    val variables = TemplateVariables(Seq(TemplateVariable("prefix", "Hello", None, None, isSensitive = false, VariableScope.execution)))
+    project.addTask(taskId, RuleBlockSpec(), executionVariables = variables)
+
+    val model = Json.obj("operatorTree" -> Json.obj("type" -> "transformInput", "id" -> "constantNode", "function" -> "constant",
+      "inputs" -> Json.arr(), "parameters" -> Json.obj(), "templates" -> Json.obj("value" -> "{{execution.prefix}}")))
+    putRuleBlockModel(taskId, model).status mustBe 204
+    project.task[RuleBlockSpec](taskId).data.operator.collect { case t: TransformInput => t.transformer } mustBe Some(ConstantTransformer("Hello"))
   }
 }
