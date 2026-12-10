@@ -1,5 +1,5 @@
 @import config.WorkbenchConfig.WorkspaceReact
-@(errorMessage: String)(implicit request: RequestHeader, workspaceReact: WorkspaceReact)
+@(errorMessage: String, title: String = "Error")(implicit request: RequestHeader, workspaceReact: WorkspaceReact)
 
 @content = {
   <div style="max-width: 60rem; margin: 0 auto; padding: 1rem; ">
@@ -7,7 +7,7 @@
       <header>
         <div class="eccgui-card__header">
           <h3 class="mdl-card__title-text">
-            Error
+            @title
           </h3>
         </div>
       </header>
