@@ -1,4 +1,4 @@
-import { Elements, OnLoadParams } from "react-flow-renderer";
+import { Edge, NodeSelectionChange, ReactFlowInstance, XYPosition } from "@xyflow/react";
 import React from "react";
 import {
     IRuleOperator,
@@ -6,9 +6,8 @@ import {
     RuleEditorPatchableNodeProjection,
     RuleOperatorNodeParameters,
 } from "../RuleEditor.typings";
-import { ExternalRuleModelChangeCallbacks } from "../model/RuleEditorModel.typings";
-import { XYPosition } from "react-flow-renderer/dist/types";
-import { NodeContentProps, NodeDimensions } from "@eccenca/gui-elements";
+import { ExternalRuleModelChangeCallbacks, RuleEditorElement, RuleEditorNode } from "../model/RuleEditorModel.typings";
+import { NodeDimensions } from "@eccenca/gui-elements";
 
 /**
  * The rule editor model context that contains objects and methods related to the rule model of the editor, i.e.
@@ -19,17 +18,25 @@ import { NodeContentProps, NodeDimensions } from "@eccenca/gui-elements";
  */
 export interface RuleEditorModelContextProps {
     /** The rule nodes and edges. */
-    elements: Elements;
+    elements: RuleEditorElement[];
+    nodes: RuleEditorNode[];
+    edges: Edge[];
+    selectedElements: RuleEditorElement[];
+    applySelectionChanges: (changes: NodeSelectionChange[], kind: "node" | "edge") => void;
     /** Increases whenever the complete rule model has been rebuilt. */
     initializationGeneration: number;
+    initializing: boolean;
+    saving: boolean;
+    /** An operator insertion is waiting for its default parameter labels. */
+    operatorInsertionPending: boolean;
     /** If the model is set to read-only. */
     isReadOnly(): boolean;
     /** Same as above. Should be used where state change is pushed into the component. */
     readOnly: boolean;
     /** Sets the read-only mode of the model. If the function is not defined, read-only mode cannot be changed. */
     setIsReadOnly?: (readOnly: boolean) => any;
-    /** Callback to set the react-flow instance needed for the model. */
-    setReactFlowInstance: React.Dispatch<React.SetStateAction<OnLoadParams<any> | undefined>>;
+    reactFlowInstance?: ReactFlowInstance;
+    setReactFlowInstance: (instance: ReactFlowInstance) => void;
     /** Save the current rule. */
     saveRule: () => Promise<boolean> | boolean;
     /** Non-blocking warnings returned by the last successful save. */
@@ -55,7 +62,12 @@ export interface RuleEditorModelContextProps {
     /** Where the current editor state is relative to the latest saved state. */
     savedStatePosition?: "before" | "current" | "after";
     /** Returns true if this is a valid edge, false otherwise. */
-    isValidEdge: (sourceNodeId: string, targetNodeId: string, targetHandleId: string) => boolean;
+    isValidEdge: (
+        sourceNodeId: string,
+        targetNodeId: string,
+        targetHandleId: string,
+        reconnectingEdge?: Edge,
+    ) => boolean;
     /** Center the node having the given ID.
      * Returns true if the node has been found and centered, else false. */
     centerNode: (nodeId: string) => boolean;
@@ -70,7 +82,7 @@ export interface RuleEditorModelContextProps {
     ) => void;
     /** The ID of the rule editor canvas element. */
     canvasId: string;
-    updateSelectedElements: (elements: Elements | null) => void;
+    updateSelectedElements: (elements: RuleEditorElement[]) => void;
     /** Notification that is shown below the canvas. */
     notification?: React.JSX.Element;
 }
@@ -89,12 +101,12 @@ export interface IModelActions {
         position: XYPosition,
         overwriteParameterValues?: RuleOperatorNodeParameters,
         overwriteNodeMetaData?: RuleEditorPatchableNodeProjection,
-        isCanvasPosition?: boolean,
     ) => void;
     /** Delete a rule node. */
     deleteNode: (nodeId: string) => void;
     /** Delete multiple rules nodes at once. */
     deleteNodes: (nodeIds: string[]) => void;
+    deleteSelection: (nodeIds: string[], edgeIds?: string[]) => void;
     /** Add an edge between two nodes. */
     addEdge: (
         sourceNodeId: string,
@@ -103,26 +115,17 @@ export interface IModelActions {
         targetHandleId: string | undefined,
         previousTargetHandle?: string,
     ) => void;
-    /** Delete an edge.
-     *
-     * @param edgeId        The ID of the edge that should be deleted.
-     * @param updateHandles If the handles of the target node should be updated after this operation.
-     */
-    deleteEdge: (edgeId: string, updateHandles?: boolean) => void;
-    /** Delete multiple edges */
-    deleteEdges: (edgeIds: string[]) => void;
+    reconnectEdge: (edge: Edge, source: string, target: string, targetHandle?: string) => void;
     /** Copy and paste a selection of nodes. Move pasted selection by the defined offset. */
     copyAndPasteNodes: (nodeIds: string[], offset?: XYPosition) => void;
     /** Just copy a selection of nodes. */
-    copyNodes: (nodeIds: string[], offset?: XYPosition) => void;
-    /** Move a single node to a new position. */
-    moveNode: (nodeId: string, newPosition: XYPosition) => void;
+    copyNodes: (nodeIds: string[]) => void;
+    /** Move nodes to the given positions in one undoable edit. */
+    moveNodePositions: (positions: ReadonlyMap<string, XYPosition>) => void;
     /** changes the size of a node to the given new dimensions */
     changeSize: (nodeId: string, newNodeDimension: NodeDimensions | undefined) => void;
     /** changes stickyNode properties such as style and content */
     changeStickyNodeProperties: (nodeId: string, color?: string, content?: string) => void;
-    /** Moves nodes by a specific offset. */
-    moveNodes: (nodeIds: string[], offset: XYPosition) => void;
     /** Change a single node parameter.
      *
      * @param nodeId Node affected by parameter change.
@@ -139,9 +142,6 @@ export interface IModelActions {
     ) => void;
     /** Automatically layout the rule nodes. */
     autoLayout: (startTransaction?: boolean) => void;
-    /** Checks all nodes if their input ports need to be adapted, i.e. their number decreased or increased. Usually this is not needed and all operations are handling it themselves.
-     * E.g. the deleteEdge function has the option to not fix affected nodes after deleting an edge. */
-    fixNodeInputs: () => void;
 }
 
 const NOP = () => {};
@@ -151,18 +151,16 @@ export const ruleEditorModelActionsDefaultValue: IModelActions = {
     addStickyNode: NOP,
     deleteNode: NOP,
     deleteNodes: NOP,
+    deleteSelection: NOP,
     addNode: NOP,
     copyAndPasteNodes: NOP,
-    moveNode: NOP,
-    moveNodes: NOP,
+    moveNodePositions: NOP,
     changeNodeParameter: NOP,
     addEdge: NOP,
-    deleteEdge: NOP,
+    reconnectEdge: NOP,
     autoLayout: NOP,
     addNodeByPlugin: NOP,
-    deleteEdges: NOP,
     changeSize: NOP,
-    fixNodeInputs: NOP,
     copyNodes: NOP,
     changeStickyNodeProperties: NOP,
 };
@@ -170,7 +168,14 @@ export const ruleEditorModelActionsDefaultValue: IModelActions = {
 export const ruleEditorModelContextDefaultValue: RuleEditorModelContextProps = {
     /** The nodes and edges of the rules graph. */
     elements: [],
+    nodes: [],
+    edges: [],
+    selectedElements: [],
+    applySelectionChanges: NOP,
     initializationGeneration: 0,
+    initializing: false,
+    saving: false,
+    operatorInsertionPending: false,
     /** Set to true if the model is in read-only mode. */
     isReadOnly: () => false,
     readOnly: false,

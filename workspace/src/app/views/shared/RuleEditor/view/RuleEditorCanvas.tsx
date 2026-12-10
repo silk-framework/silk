@@ -1,4 +1,19 @@
-import { Background, BackgroundVariant, ConnectionLineType, Controls, Edge, OnLoadParams } from "react-flow-renderer";
+import {
+    Background,
+    BackgroundVariant,
+    Connection,
+    ConnectionLineType,
+    Controls,
+    Edge,
+    EdgeChange,
+    FinalConnectionState,
+    HandleType,
+    Node,
+    NodeChange,
+    OnConnectStartParams,
+    useUpdateNodeInternals,
+    XYPosition,
+} from "@xyflow/react";
 import React, { MouseEvent as ReactMouseEvent } from "react";
 import {
     GridColumn,
@@ -6,16 +21,9 @@ import {
     MiniMap,
     ReactFlowExtended,
     ReactFlowHotkeyContext,
+    ReactFlowVersions,
 } from "@eccenca/gui-elements";
-import { Connection, Elements, Node, OnConnectStartParams, XYPosition } from "react-flow-renderer/dist/types";
 import { SelectionMenu } from "./ruleNode/SelectionMenu";
-import {
-    EditorEdgeConnectionState,
-    IRuleEditorViewConnectState,
-    IRuleEditorViewDragState,
-    IRuleEditorViewEdgeUpdateState,
-    IRuleEditorViewSelectionDragState,
-} from "./RuleEditorView.typings";
 import { RuleEditorModelContext } from "../contexts/RuleEditorModelContext";
 import { RuleEditorContext } from "../contexts/RuleEditorContext";
 import { EdgeMenu } from "./ruleEdge/EdgeMenu";
@@ -26,60 +34,177 @@ import { RuleEditorUiContext } from "../contexts/RuleEditorUiContext";
 import { useSelector } from "react-redux";
 import { commonSel } from "@ducks/common";
 import { RuleEditorSidebarDragPayload, RuleEditorSidebarOperatorDragPayload } from "../RuleEditor.typings";
-import { useInitialNodeInternalsSynchronization } from "./useInitialNodeInternalsSynchronization";
 
 //snap grid
 const snapGrid: [number, number] = [15, 15];
 
 const modelUtils = ruleEditorModelUtilsFactory();
 
-/** The main graphical rule editor canvas where the rule nodes are placed and connected. */
+interface NodePreview {
+    measured?: Node["measured"];
+    position?: XYPosition;
+}
+
+interface ConnectionGesture {
+    start?: OnConnectStartParams;
+    reconnectingEdge?: Edge;
+    hoveredNode?: RuleEditorNode;
+}
+
+const releaseTarget = (event: MouseEvent | TouchEvent): Element | null => {
+    const point = "changedTouches" in event ? event.changedTouches[0] : event;
+    return point ? document.elementFromPoint(point.clientX, point.clientY) : null;
+};
+
+const parseSidebarDragPayload = (data: string): RuleEditorSidebarDragPayload | undefined => {
+    let payload: unknown;
+    try {
+        payload = JSON.parse(data);
+    } catch {
+        return;
+    }
+    if (!payload || typeof payload !== "object") {
+        return;
+    }
+    if ("type" in payload && payload.type === "createInputPort") {
+        return { type: "createInputPort" };
+    }
+    if (
+        ("type" in payload && payload.type !== "operator") ||
+        !("pluginType" in payload && typeof payload.pluginType === "string" && payload.pluginType) ||
+        !("pluginId" in payload && typeof payload.pluginId === "string" && payload.pluginId)
+    ) {
+        return;
+    }
+    const { parameterValues, nodeMetaDataOverwrites } = payload as Pick<
+        RuleEditorSidebarOperatorDragPayload,
+        "parameterValues" | "nodeMetaDataOverwrites"
+    >;
+    return {
+        type: "operator",
+        pluginId: payload.pluginId,
+        pluginType: payload.pluginType,
+        parameterValues,
+        nodeMetaDataOverwrites,
+    };
+};
+
+/** The shared controlled canvas for editing rules. */
 export const RuleEditorCanvas = () => {
-    // Stores state during a node drag action
-    const [dragState] = React.useState<IRuleEditorViewDragState>({});
-    // Stores state during a selection drag action, i.e. moving a selection of nodes
-    const [selectionDragState] = React.useState<IRuleEditorViewSelectionDragState>({
-        selectionStartPositions: new Map(),
-    });
     const modelContext = React.useContext(RuleEditorModelContext);
     const ruleEditorContext = React.useContext(RuleEditorContext);
     const ruleEditorUiContext = React.useContext(RuleEditorUiContext);
-    // Stores the state when any edge connection operation is active, i.e. creating a new or updating an existing edge
-    const [edgeConnectState] = React.useState<EditorEdgeConnectionState>({
-        edgeConnectOperationActive: false,
-    });
-    // Stores state during a connection operation, i.e. creating a new connection
-    const [connectState] = React.useState<IRuleEditorViewConnectState>({
-        edgeConnected: false,
-        connectOperationActive: false,
-    });
-    // Tracks the state during an edge update operation, i.e. if it's still during an edge update and
-    const [edgeUpdateState] = React.useState<IRuleEditorViewEdgeUpdateState>({
-        duringEdgeUpdate: false,
-        edgeDeleted: false,
-        originalEdge: undefined,
-        transactionStarted: false,
-    });
-    // Context menu that is shown on specific user actions
     const [contextMenu, setContextMenu] = React.useState<React.JSX.Element | null>(null);
-    // At the moment react-flow's selection logic is buggy in some places, e.g. https://github.com/wbkd/react-flow/issues/1314
-    // Until fixed, we will track selections ourselves and use them where bugs exist.
-    const [selectionState] = React.useState<{ elements: Elements | null }>({ elements: null });
-    // Needed to disable hot keys
+    const [previews, setPreviews] = React.useState<{ generation: number; nodes: Map<string, NodePreview> }>();
+    const dragGeneration = React.useRef<number>();
+    const connectionGesture = React.useRef<ConnectionGesture>({});
+    const previousHandles = React.useRef(new Map<string, HandleDefaultProps[] | undefined>());
+    const updateNodeInternals = useUpdateNodeInternals();
     const { isOpen } = useSelector(commonSel.artefactModalSelector);
     const { hotKeysDisabled } = React.useContext(ReactFlowHotkeyContext);
-    const hotKeysDisabledRef = React.useRef(false);
-    const ruleNodes = modelUtils.elementNodes(modelContext.elements);
-    const ruleNodeIds = ruleNodes.map((node) => node.id);
-    const nodeGeometryKey = ruleNodes
-        .map((node) => `${node.id}:${(node.data.handles ?? []).map((handle) => handle.id).join(",")}`)
-        .join("|");
-    useInitialNodeInternalsSynchronization({
-        reactFlowWrapper: ruleEditorUiContext.reactFlowWrapper,
-        nodeIds: ruleNodeIds,
-        nodeGeometryKey,
-        initializationGeneration: modelContext.initializationGeneration,
-    });
+    const editingDisabled =
+        ruleEditorUiContext.readOnly || modelContext.readOnly || modelContext.initializing || modelContext.saving;
+    const disableHotkeys = hotKeysDisabled || isOpen || ruleEditorUiContext.modalShown || editingDisabled;
+
+    const { selectedNodes, selectedEdges } = React.useMemo(
+        () => ({
+            selectedNodes: new Set(modelUtils.elementNodes(modelContext.selectedElements).map(({ id }) => id)),
+            selectedEdges: new Set(modelUtils.elementEdges(modelContext.selectedElements).map(({ id }) => id)),
+        }),
+        [modelContext.selectedElements],
+    );
+    const nodes = React.useMemo(
+        () =>
+            modelContext.nodes.map((node) => {
+                const preview =
+                    previews?.generation === modelContext.initializationGeneration
+                        ? previews.nodes.get(node.id)
+                        : undefined;
+                return {
+                    ...node,
+                    measured: preview?.measured ?? node.measured,
+                    position: preview?.position ?? node.position,
+                    dragging: !!preview?.position,
+                    selected: selectedNodes.has(node.id),
+                };
+            }),
+        [modelContext.initializationGeneration, modelContext.nodes, previews, selectedNodes],
+    );
+    const edges = React.useMemo(
+        () => modelContext.edges.map((edge) => ({ ...edge, selected: selectedEdges.has(edge.id) })),
+        [modelContext.edges, selectedEdges],
+    );
+
+    React.useLayoutEffect(() => {
+        const refreshIds = modelContext.nodes
+            .filter(
+                ({ id, data }) => previousHandles.current.has(id) && previousHandles.current.get(id) !== data.handles,
+            )
+            .map(({ id }) => id);
+        previousHandles.current = new Map(modelContext.nodes.map(({ id, data }) => [id, data.handles]));
+        if (refreshIds.length) {
+            updateNodeInternals(refreshIds);
+        }
+    }, [modelContext.nodes, updateNodeInternals]);
+
+    const onNodesChange = (changes: NodeChange[]) => {
+        modelContext.applySelectionChanges(
+            changes.filter((change) => change.type === "select"),
+            "node",
+        );
+        const dragging = dragGeneration.current === modelContext.initializationGeneration;
+        const previewChanges = changes.filter(
+            (change) =>
+                change.type === "dimensions" ||
+                change.type === "remove" ||
+                (change.type === "position" && (dragging || change.dragging)),
+        );
+        if (previewChanges.length) {
+            const generation = modelContext.initializationGeneration;
+            setPreviews((previous) => {
+                const next = new Map(previous?.generation === generation ? previous.nodes : undefined);
+                previewChanges.forEach((change) => {
+                    if (change.type === "dimensions") {
+                        next.set(change.id, { ...next.get(change.id), measured: change.dimensions });
+                    } else if (change.type === "position") {
+                        next.set(change.id, {
+                            ...next.get(change.id),
+                            position: change.dragging ? change.position : undefined,
+                        });
+                    } else if (change.type === "remove") {
+                        next.delete(change.id);
+                    }
+                });
+                return { generation, nodes: next };
+            });
+        }
+        // v12 emits dragging=false for keyboard movement and the last update of a pointer drag.
+        const keyboardPositions = new Map<string, XYPosition>();
+        changes.forEach((change) => {
+            if (change.type === "position" && !dragging && !change.dragging && change.position) {
+                keyboardPositions.set(change.id, change.position);
+            }
+        });
+        if (!disableHotkeys && keyboardPositions.size) {
+            modelContext.executeModelEditOperation.moveNodePositions(keyboardPositions);
+        }
+    };
+
+    const onEdgesChange = (changes: EdgeChange[]) => {
+        modelContext.applySelectionChanges(
+            changes.filter((change) => change.type === "select"),
+            "edge",
+        );
+    };
+
+    const onNodeDragStop = (_event: MouseEvent | TouchEvent, _node: Node, movedNodes: Node[]) => {
+        if (!editingDisabled && dragGeneration.current === modelContext.initializationGeneration) {
+            modelContext.executeModelEditOperation.moveNodePositions(
+                new Map(movedNodes.map(({ id, position }) => [id, position])),
+            );
+        }
+        dragGeneration.current = undefined;
+    };
 
     /** Clones the given nodes with a small offset. */
     const cloneNodes = (nodeIds: string[]) => {
@@ -90,174 +215,109 @@ export const RuleEditorCanvas = () => {
         hotkey: "mod+d",
         handler: (e) => {
             e.preventDefault && e.preventDefault();
-            const nodeIds = selectedNodeIds();
+            const nodeIds = [...selectedNodes];
             if (nodeIds.length > 0) {
                 cloneNodes(nodeIds);
             }
         },
-        enabled: !ruleEditorUiContext.readOnly && !ruleEditorUiContext.modalShown && !hotKeysDisabled,
+        enabled: !disableHotkeys,
     });
 
-    /** Selection helper methods. */
-    const selectedNodeIds = (): string[] => {
-        const selectedNodes = modelUtils.elementNodes(selectionState.elements ?? []);
-        return selectedNodes.map((n) => n.id);
-    };
-
-    /** Handle moving a node. */
-    const handleNodeDragStart = (event: React.MouseEvent<Element, MouseEvent>, node: Node) => {
-        dragState.nodeDragStartPosition = node.position;
-    };
-    const calcOffset = (oldPosition: XYPosition, newPosition: XYPosition) => ({
-        x: newPosition.x - oldPosition.x,
-        y: newPosition.y - oldPosition.y,
-    });
-    /** Handle moving a node. */
-    const handleNodeDragStop = (event: React.MouseEvent<Element, MouseEvent>, node: Node) => {
-        if (dragState.nodeDragStartPosition) {
-            modelContext.executeModelEditOperation.startChangeTransaction();
-            const selectedNodes = selectedNodeIds();
-            const offset = calcOffset(dragState.nodeDragStartPosition, node.position);
-            if (selectedNodes.length > 0) {
-                // We are actually moving a selection, not a single node
-                modelContext.executeModelEditOperation.moveNodes(selectedNodes, offset);
-            } else {
-                modelContext.executeModelEditOperation.moveNode(node.id, node.position);
-            }
-            dragState.nodeDragStartPosition = undefined;
-        }
-    };
-
-    /** Handle changing edge connections */
-    const resetEdgeConnectState = () => {
-        edgeConnectState.edgeConnectOperationActive = false;
-        edgeConnectState.sourceNodeId = undefined;
-        edgeConnectState.targetNodeId = undefined;
-        edgeConnectState.targetHandleId = undefined;
-        edgeConnectState.overNode = undefined;
-    };
-    const startEdgeUpdateTransaction = () => {
-        if (!edgeUpdateState.transactionStarted) {
-            modelContext.executeModelEditOperation.startChangeTransaction();
-            edgeUpdateState.transactionStarted = true;
-        }
-    };
-    const deleteOriginalEdgeDuringEdgeUpdate = (originalEdgeId: string) => {
-        // Don't delete the original edge when the edge was not dragged, i.e. time between click and release was too small
-        if (
-            edgeUpdateState.duringEdgeUpdate &&
-            edgeUpdateState.originalEdge?.id === originalEdgeId &&
-            !edgeUpdateState.edgeDeleted
-        ) {
-            startEdgeUpdateTransaction();
-            modelContext.executeModelEditOperation.deleteEdge(originalEdgeId, false);
-            edgeUpdateState.edgeDeleted = true;
-        }
-    };
-    // Start dragging an existing edge
-    const onEdgeUpdateStart = React.useCallback((event: ReactMouseEvent, edge: Edge) => {
-        edgeUpdateState.duringEdgeUpdate = true;
-        edgeUpdateState.edgeDeleted = false;
-        edgeUpdateState.transactionStarted = false;
-        edgeUpdateState.originalEdge = edge;
-        // FIXME: This is currently not possible since we do not know which side of the edge is being updated
-        // see also: https://github.com/wbkd/react-flow/discussions/1961
-        // initEdgeConnectState(
-        //     isSourceHandle ? undefined : edge.source,
-        //     isSourceHandle ? edge.target : undefined,
-        //     isSourceHandle ? undefined : (edge.targetHandle ?? undefined)
-        // )
-        setTimeout(() => {
-            // Delete the original edge, since we will start a new edge.
-            deleteOriginalEdgeDuringEdgeUpdate(edge.id);
-        }, 200);
-    }, []);
-
-    // Handles connecting the existing edge to a new operator/input port.
-    const onEdgeUpdate = React.useCallback((oldEdge: Edge, newConnection: Connection) => {
-        if (newConnection.source && newConnection.target && newConnection.targetHandle) {
-            deleteOriginalEdgeDuringEdgeUpdate(oldEdge.id);
-            modelContext.executeModelEditOperation.addEdge(
-                newConnection.source,
-                newConnection.target,
-                newConnection.targetHandle,
-                oldEdge.targetHandle && oldEdge.target === newConnection.target ? oldEdge.targetHandle : undefined,
-            );
-        }
-        resetEdgeConnectState();
-    }, []);
-
-    // End of an edge update independent from if the edge was connected to a new port or not
-    const onEdgeUpdateEnd = React.useCallback((event, edge) => {
-        edgeUpdateState.duringEdgeUpdate = false;
-        resetEdgeConnectState();
-        edgeUpdateState.originalEdge?.target && modelContext.executeModelEditOperation.fixNodeInputs();
-    }, []);
-
-    const initEdgeConnectState = (
-        sourceNodeId: string | undefined,
-        targetNodeId: string | undefined,
-        targetHandleId: string | undefined,
-    ) => {
-        edgeConnectState.edgeConnectOperationActive = true;
-        edgeConnectState.sourceNodeId = sourceNodeId;
-        edgeConnectState.targetNodeId = targetNodeId;
-        edgeConnectState.targetHandleId = targetHandleId;
-        edgeConnectState.overNode = undefined;
-    };
-
-    /** Connection logic, i.e. connecting new edges. */
-    const onConnectStart = React.useCallback((e: ReactMouseEvent, params: OnConnectStartParams) => {
-        e.preventDefault();
-        e.stopPropagation();
-        connectState.edgeConnected = false;
-        connectState.connectOperationActive = true;
-        connectState.connectParams = params;
-        initEdgeConnectState(
-            params.handleType === SOURCE_HANDLE_TYPE && params.nodeId ? params.nodeId : undefined,
-            params.handleType === TARGET_HANDLE_TYPE && params.nodeId ? params.nodeId : undefined,
-            params.handleId && params.handleType === TARGET_HANDLE_TYPE ? params.handleId : undefined,
+    const canConnect = (connection: Connection | Edge) => {
+        const { source, target, targetHandle } = connection;
+        return (
+            !!targetHandle &&
+            modelContext.isValidEdge(source, target, targetHandle, connectionGesture.current.reconnectingEdge)
         );
-    }, []);
+    };
 
-    // Triggered when drawing a new connection between nodes
-    const onConnect = React.useCallback((newConnection: Connection) => {
+    const onConnectStart = (_event: MouseEvent | TouchEvent, start: OnConnectStartParams) => {
+        connectionGesture.current.start = start;
+    };
+
+    const onConnect = (connection: Connection) => {
+        if (!editingDisabled && connection.targetHandle && canConnect(connection)) {
+            modelContext.executeModelEditOperation.startChangeTransaction();
+            modelContext.executeModelEditOperation.addEdge(
+                connection.source,
+                connection.target,
+                connection.targetHandle,
+            );
+        }
+    };
+
+    const onReconnect = (edge: Edge, connection: Connection) => {
+        if (!editingDisabled && connection.targetHandle && canConnect(connection)) {
+            modelContext.executeModelEditOperation.startChangeTransaction();
+            modelContext.executeModelEditOperation.reconnectEdge(
+                edge,
+                connection.source,
+                connection.target,
+                connection.targetHandle,
+            );
+        }
+    };
+
+    const dropOnNodeBody = (event: MouseEvent | TouchEvent, connection: FinalConnectionState): string | undefined => {
+        const target = releaseTarget(event);
+        if (connection.toHandle || target?.closest(".react-flow__handle")) {
+            return undefined;
+        }
+        return target?.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+    };
+
+    const finishConnection = () => {
+        if (connectionGesture.current.hoveredNode) {
+            disableNodeInputValidation(connectionGesture.current.hoveredNode);
+        }
+        connectionGesture.current = {};
+    };
+
+    const onConnectEnd = (event: MouseEvent | TouchEvent, connection: FinalConnectionState) => {
+        const { start, reconnectingEdge } = connectionGesture.current;
+        if (reconnectingEdge) {
+            // v12 also emits onConnectEnd for reconnections.
+            return;
+        }
+        const target = !connection.isValid && dropOnNodeBody(event, connection);
         if (
-            newConnection.source &&
-            newConnection.target &&
-            newConnection.targetHandle &&
-            newConnection.source !== newConnection.target
+            !editingDisabled &&
+            start?.handleType === SOURCE_HANDLE_TYPE &&
+            start.nodeId &&
+            target &&
+            target !== start.nodeId
         ) {
-            connectState.edgeConnected = true;
             modelContext.executeModelEditOperation.startChangeTransaction();
-            modelContext.executeModelEditOperation.addEdge(
-                newConnection.source,
-                newConnection.target,
-                newConnection.targetHandle,
-            );
+            modelContext.executeModelEditOperation.addEdge(start.nodeId, target, undefined);
         }
-    }, []);
+        finishConnection();
+    };
 
-    // Connect edge to first empty port when edge was over a node and not connected to a port
-    const onConnectEnd = React.useCallback((event: MouseEvent) => {
-        event.preventDefault();
-        event.stopPropagation();
-        connectState.connectOperationActive = false;
-        if (edgeConnectState.overNode) {
-            disableNodeInputValidation(modelUtils.asNode(edgeConnectState.overNode)!!);
+    const onReconnectEnd = (
+        event: MouseEvent | TouchEvent,
+        edge: Edge,
+        _handleType: HandleType,
+        connection: FinalConnectionState,
+    ) => {
+        const { start } = connectionGesture.current;
+        if (!editingDisabled && !connection.isValid) {
+            const target = dropOnNodeBody(event, connection);
+            if (target && start?.handleType === SOURCE_HANDLE_TYPE && target !== start.nodeId) {
+                modelContext.executeModelEditOperation.startChangeTransaction();
+                modelContext.executeModelEditOperation.reconnectEdge(edge, edge.source, target);
+            } else if (
+                start &&
+                (event.type === "mouseup" || event.type === "touchend") &&
+                !connection.toHandle &&
+                releaseTarget(event)?.classList.contains("react-flow__pane")
+            ) {
+                modelContext.executeModelEditOperation.startChangeTransaction();
+                modelContext.executeModelEditOperation.deleteSelection([], [edge.id]);
+            }
         }
-        if (!connectState.edgeConnected && edgeConnectState.overNode && connectState.connectParams?.nodeId) {
-            modelContext.executeModelEditOperation.startChangeTransaction();
-            modelContext.executeModelEditOperation.addEdge(
-                connectState.connectParams.nodeId,
-                edgeConnectState.overNode.id,
-                undefined,
-            );
-        }
-        resetEdgeConnectState();
-    }, []);
+        finishConnection();
+    };
 
-    // Iterate over the input handles of a node
     const iterateInputHandles = (
         ruleEditorNode: RuleEditorNode,
         handleAction: (handle: HandleDefaultProps, handleDom: Element) => void,
@@ -307,102 +367,76 @@ export const RuleEditorCanvas = () => {
         element.classList.add(INVALID_HANDLE);
     };
     // Signal to the user which of the rule editor nodes handles are valid or invalid
-    const enableNodeInputValidation = (ruleEditorNode: RuleEditorNode) => {
-        if (edgeConnectState.sourceNodeId || edgeConnectState.targetNodeId) {
-            if (edgeConnectState.targetNodeId) {
-                iterateOutputHandles(ruleEditorNode, (handle, handleDom) => {
-                    if (edgeConnectState.targetNodeId && edgeConnectState.targetHandleId) {
-                        if (
-                            modelContext.isValidEdge(
-                                ruleEditorNode.id,
-                                edgeConnectState.targetNodeId,
-                                edgeConnectState.targetHandleId,
-                            )
-                        ) {
-                            setValidEdge(handleDom);
-                        } else {
-                            setInvalidEdge(handleDom);
-                        }
-                    }
-                });
-                iterateInputHandles(ruleEditorNode, (handle, handleDom) => {
-                    setInvalidEdge(handleDom);
-                });
-            } else if (edgeConnectState.sourceNodeId) {
-                iterateOutputHandles(ruleEditorNode, (handle, handleDom) => {
-                    setInvalidEdge(handleDom);
-                });
-                iterateInputHandles(ruleEditorNode, (handle, handleDom) => {
-                    if (edgeConnectState.sourceNodeId && handle.id) {
-                        if (modelContext.isValidEdge(edgeConnectState.sourceNodeId, ruleEditorNode.id, handle.id)) {
-                            setValidEdge(handleDom);
-                        } else {
-                            setInvalidEdge(handleDom);
-                        }
-                    }
-                });
-            }
-        }
-    };
-
-    // Reset the handle validation
-    const disableNodeInputValidation = (ruleEditorNode: RuleEditorNode) => {
-        iterateInputHandles(ruleEditorNode, (handle, handleDom) => {
-            resetEdgeValidation(handleDom);
-        });
-        iterateOutputHandles(ruleEditorNode, (handle, handleDom) => {
-            resetEdgeValidation(handleDom);
-        });
-    };
-
-    const onNodeMouseEnter = React.useCallback((event: ReactMouseEvent, node: Node) => {
-        // Track if we are over a node during a connect operation in order to connect to the first empty port of a node
-        if (edgeConnectState.edgeConnectOperationActive) {
-            enableNodeInputValidation(modelUtils.asNode(node)!!);
-            edgeConnectState.overNode = node;
-        }
-    }, []);
-
-    const onNodeMouseLeave = React.useCallback((event: ReactMouseEvent, node: Node) => {
-        disableNodeInputValidation(modelUtils.asNode(node)!!);
-        edgeConnectState.overNode = undefined;
-    }, []);
-
-    /** Selection related actions. */
-    // Drag a selection, i.e. move it to another position
-    const handleSelectionDragStart = React.useCallback((event: ReactMouseEvent, nodes: Node[]) => {
-        const nodePositionMap = new Map<string, XYPosition>();
-        nodes.forEach((node) => nodePositionMap.set(node.id, node.position));
-        selectionDragState.selectionStartPositions = nodePositionMap;
-    }, []);
-
-    const handleSelectionDragStop = React.useCallback((event: ReactMouseEvent, nodes: Node[]) => {
-        if (nodes.length > 0) {
-            const newPosition = nodes[0].position;
-            const oldPosition = selectionDragState.selectionStartPositions.get(nodes[0].id);
-            if (oldPosition && (newPosition.x !== oldPosition.x || newPosition.y !== oldPosition.y)) {
-                const offset = { x: newPosition.x - oldPosition.x, y: newPosition.y - oldPosition.y };
-                modelContext.executeModelEditOperation.startChangeTransaction();
-                modelContext.executeModelEditOperation.moveNodes(selectedNodeIds(), offset);
-            }
-        }
-    }, []);
-
-    // Handles deletion of multiple elements, both nodes and edges
-    const onElementsRemove = React.useCallback((elementsToRemove: Elements) => {
-        // FIXME: Work around react-flow v9 not supporting hotkey disabling reliably for delete/backspace.
-        // Remove this guard once the rule editors run on react-flow v12.
-        if (hotKeysDisabledRef.current) {
+    const enableNodeInputValidation = (node: RuleEditorNode) => {
+        const { start } = connectionGesture.current;
+        if (!start?.nodeId) {
             return;
         }
-        if (elementsToRemove.length > 0) {
-            modelContext.executeModelEditOperation.startChangeTransaction();
-            const edgeIds = modelUtils.elementEdges(elementsToRemove).map((e) => e.id);
-            const nodesIds = modelUtils.elementNodes(elementsToRemove).map((n) => n.id);
-            edgeIds.length > 0 && modelContext.executeModelEditOperation.deleteEdges(edgeIds);
-            nodesIds.length > 0 && modelContext.executeModelEditOperation.deleteNodes(nodesIds);
+        if (start.handleType === TARGET_HANDLE_TYPE && start.handleId) {
+            iterateInputHandles(node, (_, handle) => setInvalidEdge(handle));
+            iterateOutputHandles(node, (_, handle) => {
+                const valid = canConnect({
+                    source: node.id,
+                    sourceHandle: null,
+                    target: start.nodeId!,
+                    targetHandle: start.handleId!,
+                });
+                (valid ? setValidEdge : setInvalidEdge)(handle);
+            });
+        } else if (start.handleType === SOURCE_HANDLE_TYPE) {
+            iterateOutputHandles(node, (_, handle) => setInvalidEdge(handle));
+            iterateInputHandles(node, (input, handle) => {
+                const valid = canConnect({
+                    source: start.nodeId!,
+                    sourceHandle: null,
+                    target: node.id,
+                    targetHandle: input.id ?? null,
+                });
+                (valid ? setValidEdge : setInvalidEdge)(handle);
+            });
         }
-    }, []);
+    };
+
+    const disableNodeInputValidation = (node: RuleEditorNode) => {
+        iterateInputHandles(node, (_, handle) => resetEdgeValidation(handle));
+        iterateOutputHandles(node, (_, handle) => resetEdgeValidation(handle));
+    };
+
+    const onNodeMouseEnter = (_event: ReactMouseEvent, node: Node) => {
+        if (connectionGesture.current.start) {
+            const ruleNode = modelContext.nodes.find(({ id }) => id === node.id);
+            if (ruleNode) {
+                enableNodeInputValidation(ruleNode);
+                connectionGesture.current.hoveredNode = ruleNode;
+            }
+        }
+    };
+
+    const onNodeMouseLeave = () => {
+        const { hoveredNode } = connectionGesture.current;
+        if (hoveredNode) {
+            disableNodeInputValidation(hoveredNode);
+            connectionGesture.current.hoveredNode = undefined;
+        }
+    };
+
+    const deleteSelection = (nodeIds: string[], edgeIds: string[]) => {
+        if (!editingDisabled) {
+            modelContext.executeModelEditOperation.startChangeTransaction();
+            modelContext.executeModelEditOperation.deleteSelection(nodeIds, edgeIds);
+        }
+    };
+
+    const canDeleteSelection = async () => {
+        const activeElement = document.activeElement;
+        return (
+            !disableHotkeys &&
+            !(
+                activeElement instanceof HTMLElement &&
+                (activeElement.isContentEditable || activeElement.matches("input, textarea, select"))
+            )
+        );
+    };
 
     /** Edge menu */
     const onEdgeContextMenu = (event: ReactMouseEvent, edge: Edge) => {
@@ -419,38 +453,32 @@ export const RuleEditorCanvas = () => {
                 position={{ x: event.clientX, y: event.clientY }}
                 onClose={() => setContextMenu(null)}
                 removeEdge={() => {
-                    modelContext.executeModelEditOperation.startChangeTransaction();
-                    modelContext.executeModelEditOperation.deleteEdge(edgeId);
+                    deleteSelection([], [edgeId]);
                 }}
             />,
         );
     };
 
-    // Reserve Alt/Option-click for multi-selection.
-    const onElementClick = React.useCallback((event: ReactMouseEvent, element: Node | Edge) => {
-        if (event.altKey || modelContext.isReadOnly()) {
-            return;
+    const onEdgeClick = (event: ReactMouseEvent, edge: Edge) => {
+        // Reserve Alt/Option-click for multi-selection.
+        if (!event.altKey) {
+            showEdgeMenu(event, edge.id);
         }
-        if (modelUtils.isEdge(element)) {
-            showEdgeMenu(event, element.id);
-        }
-    }, []);
+    };
 
     /** Selection menu */
     const onSelectionContextMenu = (event: ReactMouseEvent) => {
         if (modelContext.isReadOnly()) {
             return;
         }
-        // Sometimes react-flow does not provide the correct selected nodes, use tracked selection
-        const nodeIds = selectedNodeIds();
+        const nodeIds = [...selectedNodes];
         event.preventDefault();
         setContextMenu(
             <SelectionMenu
                 position={{ x: event.clientX, y: event.clientY }}
                 onClose={() => setContextMenu(null)}
                 removeSelection={() => {
-                    modelContext.executeModelEditOperation.startChangeTransaction();
-                    modelContext.executeModelEditOperation.deleteNodes(nodeIds);
+                    deleteSelection(nodeIds, [...selectedEdges]);
                 }}
                 cloneSelection={() => {
                     cloneNodes(nodeIds);
@@ -463,81 +491,44 @@ export const RuleEditorCanvas = () => {
     };
 
     const onNodeContextMenu = (event: ReactMouseEvent, node: Node) => {
-        const selectedNodes = selectedNodeIds();
-        if (selectedNodes.includes(node.id)) {
+        if (selectedNodes.has(node.id)) {
             // Open selection context menu when opening context menu on selected node
             onSelectionContextMenu(event);
         }
     };
 
-    // Track current selection
-    const onSelectionChange = (elements: Elements | null) => {
-        selectionState.elements = elements;
-        ruleEditorUiContext.onSelection(elements);
-        modelContext.updateSelectedElements(elements);
-    };
-
-    // Triggered after the react-flow instance has been loaded
-    const onLoad = (_reactFlowInstance: OnLoadParams) => {
-        ruleEditorUiContext.setReactFlowInstance(_reactFlowInstance);
-        modelContext.setReactFlowInstance(_reactFlowInstance);
-    };
-
-    // Add new node when operator is dropped
     const onDrop = (e: React.DragEvent<HTMLDivElement>) => {
         const appName = e.dataTransfer.getData("application/x-reactflow-app");
         if (appName && appName !== "ruleEditor") {
-            // Only handle drag events that originate from the workflow editor
             return;
         }
         e.preventDefault();
-        const reactFlowBounds = ruleEditorUiContext?.reactFlowWrapper?.current?.getBoundingClientRect();
+        const instance = modelContext.reactFlowInstance;
+        if (editingDisabled || !instance) {
+            return;
+        }
         const pluginData = e.dataTransfer.getData("application/reactflow");
-        if (pluginData) {
-            try {
-                const dragPayload = JSON.parse(pluginData) as
-                    | RuleEditorSidebarDragPayload
-                    | {
-                          pluginType?: string;
-                          pluginId?: string;
-                          parameterValues?: RuleEditorSidebarOperatorDragPayload["parameterValues"];
-                          nodeMetaDataOverwrites?: RuleEditorSidebarOperatorDragPayload["nodeMetaDataOverwrites"];
-                      };
-                // Position on react-flow canvas
-                const reactFlowPosition = {
-                    x: e.clientX - reactFlowBounds.left - 20,
-                    y: e.clientY - reactFlowBounds.top - 20,
-                };
-                if ("type" in dragPayload && dragPayload.type !== "operator") {
-                    if (ruleEditorContext.handleSidebarDropRequest?.(dragPayload, reactFlowPosition)) {
-                        return;
-                    }
-                    console.warn("The drag event contained an unsupported sidebar drop request: " + pluginData);
-                } else {
-                    const { pluginType, pluginId, parameterValues, nodeMetaDataOverwrites } =
-                        "type" in dragPayload && dragPayload.type === "operator" ? dragPayload : dragPayload;
-                    if (pluginType && pluginId) {
-                        modelContext.executeModelEditOperation.startChangeTransaction();
-                        modelContext.executeModelEditOperation.addNodeByPlugin(
-                            pluginType,
-                            pluginId,
-                            reactFlowPosition,
-                            parameterValues,
-                            nodeMetaDataOverwrites,
-                            true,
-                        );
-                    } else {
-                        console.warn(
-                            "The drag event did not contain the necessary parameters, pluginType and pluginId. Received: " +
-                                pluginData,
-                        );
-                    }
-                }
-            } catch (e) {
-                console.warn("Could not parse drag event data. Received: " + pluginData);
-            }
-        } else {
-            console.warn("No data in drag event. Cannot create new node!");
+        if (!pluginData) {
+            return;
+        }
+        const payload = parseSidebarDragPayload(pluginData);
+        if (!payload) {
+            console.warn("Invalid rule editor sidebar drop payload.");
+            return;
+        }
+        const position = instance.screenToFlowPosition({ x: e.clientX - 20, y: e.clientY - 20 }, { snapToGrid: false });
+        if (payload.type === "operator") {
+            const { pluginType, pluginId, parameterValues, nodeMetaDataOverwrites } = payload;
+            modelContext.executeModelEditOperation.startChangeTransaction();
+            modelContext.executeModelEditOperation.addNodeByPlugin(
+                pluginType,
+                pluginId,
+                position,
+                parameterValues,
+                nodeMetaDataOverwrites,
+            );
+        } else if (!ruleEditorContext.handleSidebarDropRequest?.(payload, position)) {
+            console.warn("Unsupported rule editor sidebar drop request.", payload.type);
         }
     };
 
@@ -545,72 +536,89 @@ export const RuleEditorCanvas = () => {
         event.preventDefault();
     };
 
-    const permanentReadOnly = !!ruleEditorUiContext.readOnly;
-    const disableHotkeys = hotKeysDisabled || isOpen || permanentReadOnly;
-    hotKeysDisabledRef.current = disableHotkeys;
     return (
-        <>
-            <GridColumn>
-                {modelContext.notification}
-                <ReactFlowExtended
-                    id={modelContext.canvasId}
-                    data-test-id={"ruleEditor-react-flow-canvas"}
-                    configuration={"linking"}
-                    ref={ruleEditorUiContext?.reactFlowWrapper}
-                    elements={modelContext.elements}
-                    onElementClick={onElementClick}
-                    onSelectionDragStart={permanentReadOnly ? undefined : handleSelectionDragStart}
-                    onSelectionDragStop={permanentReadOnly ? undefined : handleSelectionDragStop}
-                    onEdgeContextMenu={permanentReadOnly ? undefined : onEdgeContextMenu}
-                    onElementsRemove={permanentReadOnly ? undefined : onElementsRemove}
-                    onConnectStart={permanentReadOnly ? undefined : onConnectStart}
-                    onConnect={permanentReadOnly ? undefined : onConnect}
-                    onConnectEnd={permanentReadOnly ? undefined : onConnectEnd}
-                    onNodeDragStart={permanentReadOnly ? undefined : handleNodeDragStart}
-                    onNodeDragStop={permanentReadOnly ? undefined : handleNodeDragStop}
-                    onNodeMouseEnter={permanentReadOnly ? undefined : onNodeMouseEnter}
-                    onNodeMouseLeave={permanentReadOnly ? undefined : onNodeMouseLeave}
-                    onNodeContextMenu={permanentReadOnly ? undefined : onNodeContextMenu}
-                    onSelectionContextMenu={permanentReadOnly ? undefined : onSelectionContextMenu}
-                    onSelectionChange={onSelectionChange}
-                    onLoad={onLoad}
-                    onDrop={permanentReadOnly ? undefined : onDrop}
-                    onDragOver={onDragOver}
-                    onEdgeUpdateStart={permanentReadOnly ? undefined : onEdgeUpdateStart}
-                    onEdgeUpdateEnd={permanentReadOnly ? undefined : onEdgeUpdateEnd}
-                    onEdgeUpdate={permanentReadOnly ? undefined : onEdgeUpdate}
-                    connectionLineType={ConnectionLineType.Step}
-                    snapGrid={snapGrid}
-                    snapToGrid={true}
-                    zoomOnDoubleClick={false}
-                    minZoom={!!ruleEditorUiContext.zoomRange ? ruleEditorUiContext.zoomRange[0] : undefined}
-                    maxZoom={!!ruleEditorUiContext.zoomRange ? ruleEditorUiContext.zoomRange[1] : 1.25}
-                    nodesDraggable={!permanentReadOnly}
-                    nodesConnectable={!permanentReadOnly}
-                    multiSelectionKeyCode={disableHotkeys ? undefined : (18 as any)} // ALT
-                    deleteKeyCode={disableHotkeys ? undefined : (undefined as any)}
-                    scrollOnDrag={{
-                        scrollStepSize: 0.1,
-                        scrollInterval: 50,
-                    }}
-                    dropzoneFor={["application/reactflow"]}
-                >
-                    {!ruleEditorUiContext.hideMinimap && (
-                        <MiniMap flowInstance={ruleEditorUiContext.reactFlowInstance} enableNavigation={true} />
-                    )}
-                    <Controls
-                        showInteractive={permanentReadOnly ? false : !!modelContext.setIsReadOnly}
-                        onInteractiveChange={
-                            permanentReadOnly
-                                ? undefined
-                                : (isInteractive) =>
-                                      modelContext.setIsReadOnly && modelContext.setIsReadOnly(!isInteractive)
-                        }
+        <GridColumn>
+            {modelContext.notification}
+            <ReactFlowExtended
+                id={modelContext.canvasId}
+                data-test-id="ruleEditor-react-flow-canvas"
+                configuration="linking"
+                flowVersion={ReactFlowVersions.V12}
+                ref={ruleEditorUiContext.reactFlowWrapper}
+                nodes={nodes}
+                edges={edges}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                onInit={modelContext.setReactFlowInstance}
+                onEdgeClick={onEdgeClick}
+                onEdgeContextMenu={onEdgeContextMenu}
+                onBeforeDelete={canDeleteSelection}
+                onDelete={({ nodes, edges }) =>
+                    deleteSelection(
+                        nodes.map(({ id }) => id),
+                        edges.map(({ id }) => id),
+                    )
+                }
+                isValidConnection={canConnect}
+                onConnectStart={editingDisabled ? undefined : onConnectStart}
+                onConnect={editingDisabled ? undefined : onConnect}
+                onConnectEnd={onConnectEnd}
+                onReconnectStart={(_event, edge) => {
+                    connectionGesture.current.reconnectingEdge = edge;
+                }}
+                onReconnect={editingDisabled ? undefined : onReconnect}
+                onReconnectEnd={onReconnectEnd}
+                onNodeDragStart={() => {
+                    dragGeneration.current = modelContext.initializationGeneration;
+                }}
+                onNodeDragStop={onNodeDragStop}
+                onNodeMouseEnter={onNodeMouseEnter}
+                onNodeMouseLeave={onNodeMouseLeave}
+                onNodeContextMenu={onNodeContextMenu}
+                onSelectionContextMenu={onSelectionContextMenu}
+                onDrop={onDrop}
+                onDragOver={onDragOver}
+                connectionLineType={ConnectionLineType.Step}
+                snapGrid={snapGrid}
+                snapToGrid
+                zoomOnDoubleClick={false}
+                minZoom={ruleEditorUiContext.zoomRange?.[0]}
+                maxZoom={ruleEditorUiContext.zoomRange?.[1] ?? 1.25}
+                nodesDraggable={!editingDisabled}
+                nodesConnectable={!editingDisabled}
+                edgesReconnectable={!editingDisabled}
+                elementsSelectable={!editingDisabled}
+                nodesFocusable={!editingDisabled}
+                edgesFocusable={!editingDisabled}
+                disableKeyboardA11y={!!disableHotkeys}
+                selectionKeyCode={disableHotkeys ? null : "Shift"}
+                multiSelectionKeyCode={disableHotkeys ? null : "Alt"}
+                deleteKeyCode={disableHotkeys ? null : "Backspace"}
+                connectOnClick={false}
+                autoPanOnConnect
+                autoPanOnNodeDrag
+                proOptions={{ hideAttribution: true }}
+                dropzoneFor={["application/reactflow"]}
+            >
+                {!ruleEditorUiContext.hideMinimap && (
+                    <MiniMap
+                        flowVersion={ReactFlowVersions.V12}
+                        enableNavigation
+                        onClick={(_event, position) => {
+                            const instance = modelContext.reactFlowInstance;
+                            if (instance) {
+                                void instance.setCenter(position.x, position.y, { zoom: instance.getZoom() });
+                            }
+                        }}
                     />
-                    <Background variant={BackgroundVariant.Lines} gap={16} />
-                </ReactFlowExtended>
-                {contextMenu}
-            </GridColumn>
-        </>
+                )}
+                <Controls
+                    showInteractive={!!modelContext.setIsReadOnly}
+                    onInteractiveChange={(isInteractive) => modelContext.setIsReadOnly?.(!isInteractive)}
+                />
+                <Background variant={BackgroundVariant.Lines} gap={16} />
+            </ReactFlowExtended>
+            {contextMenu}
+        </GridColumn>
     );
 };

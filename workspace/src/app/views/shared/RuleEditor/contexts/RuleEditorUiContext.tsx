@@ -1,5 +1,4 @@
 import React from "react";
-import { Elements, OnLoadParams } from "react-flow-renderer";
 import { PluginDocumentation } from "../../modals/PluginDocumentation";
 
 /** Context for all UI related properties. */
@@ -12,11 +11,7 @@ export interface RuleEditorUiContextProps {
     advancedParameterModeEnabled: boolean;
     /** Enables/disables the advanced parameter mode. */
     setAdvancedParameterMode: (advancedEnabled: boolean) => any;
-    reactFlowWrapper: React.MutableRefObject<any> | null;
-    /** react-flow instance */
-    setReactFlowInstance: (params: OnLoadParams) => any;
-    /** Sets the react-flow instance, so it can be used everywhere in the view code. */
-    reactFlowInstance: OnLoadParams | undefined;
+    reactFlowWrapper: React.MutableRefObject<HTMLDivElement | null> | null;
     /** Documentation for the rule operator currently shown in the modal. */
     currentRuleNodeInfo: PluginDocumentation | undefined;
     /** Sets the documentation for the rule operator currently shown in the modal. */
@@ -29,8 +24,6 @@ export interface RuleEditorUiContextProps {
     hideMinimap?: boolean;
     /** Defines minimun and maximum of the available zoom levels */
     zoomRange?: [number, number];
-    onSelection: (elements: Elements | null) => void;
-    selectionState: { elements: Elements | null };
 }
 
 export const ruleEditorUiContextDefaultValue: RuleEditorUiContextProps = {
@@ -39,16 +32,12 @@ export const ruleEditorUiContextDefaultValue: RuleEditorUiContextProps = {
     advancedParameterModeEnabled: false,
     setAdvancedParameterMode: () => {},
     reactFlowWrapper: null,
-    setReactFlowInstance: () => {},
-    reactFlowInstance: undefined,
     currentRuleNodeInfo: undefined,
     setCurrentRuleNodeInfo: () => {},
     showRuleOnly: false,
     readOnly: false,
     hideMinimap: false,
     zoomRange: [0.25, 1.5],
-    onSelection: () => {},
-    selectionState: { elements: null },
 };
 
 export const RuleEditorUiContext = React.createContext<RuleEditorUiContextProps>(ruleEditorUiContextDefaultValue);

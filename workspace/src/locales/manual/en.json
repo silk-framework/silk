@@ -825,6 +825,9 @@
         }
     },
     "RuleEditor": {
+        "clipboard": {
+            "noRuleData": "No rule data found in the clipboard."
+        },
         "edge": {
             "menu": {
                 "delete": {
@@ -941,6 +944,7 @@
             "autoLayout": "Layout automatically the rule tree",
             "readOnly": "Read-only mode is enabled. No saving possible.",
             "save": "Save",
+            "savePendingUpdate": "Save is disabled because an update is pending.",
             "saveError": {
                 "nodeError": {
                     "tooltip": "Center rule node"

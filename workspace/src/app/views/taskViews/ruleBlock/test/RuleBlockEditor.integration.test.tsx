@@ -89,15 +89,16 @@ describe("RuleBlockEditor integration", () => {
         await waitFor(() => expect(screen.getByRole("button", { name: "remove-normal-node" })).toBeInTheDocument(), {
             timeout: 5000,
         });
-        await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeDisabled());
+        const saveButton = screen.getByRole("button", { name: "common.action.save" });
+        expect(saveButton).toBeDisabled();
         expect(screen.queryByTestId("context-overlay")).not.toBeInTheDocument();
 
         fireEvent.click(screen.getByRole("button", { name: "remove-normal-node" }));
 
-        await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+        await waitFor(() => expect(saveButton).toBeEnabled());
 
         await act(async () => {
-            fireEvent.click(screen.getByRole("button", { name: "Save" }));
+            fireEvent.click(saveButton);
         });
 
         await waitFor(() => {
@@ -427,20 +428,25 @@ const setupRuleBlockEditorIntegrationTest = () => {
             );
         },
     }));
+    jest.doMock("@xyflow/react", () => ({
+        ...jest.requireActual("@xyflow/react"),
+        useNodesInitialized: () => true,
+    }));
     jest.doMock("../../../shared/RuleEditor/view/RuleEditorCanvas", () => ({
         __esModule: true,
         RuleEditorCanvas: () => {
             const React = require("react");
+            const { useReactFlow } = require("@xyflow/react") as typeof import("@xyflow/react");
             const { RuleEditorModelContext } = require("../../../shared/RuleEditor/contexts/RuleEditorModelContext");
             const modelContext = React.useContext(RuleEditorModelContext);
+            const instance = useReactFlow();
             React.useEffect(() => {
                 modelContext.setReactFlowInstance({
-                    fitView: jest.fn(),
-                    zoomTo: jest.fn(),
-                    toObject: () => ({ elements: [] }),
-                    project: (position) => position,
+                    ...instance,
+                    fitView: async () => true,
+                    setCenter: async () => true,
                 });
-            }, []);
+            }, [instance, modelContext.setReactFlowInstance]);
             const currentNodeIds = modelContext.ruleOperatorNodes().map((node) => node.nodeId);
             return (
                 <div data-testid="rule-editor-canvas">

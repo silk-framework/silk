@@ -4,7 +4,6 @@ import { RuleEditorOperatorSidebar } from "./sidebar/RuleEditorOperatorSidebar";
 import React from "react";
 import { RuleEditorCanvas } from "./RuleEditorCanvas";
 import { RuleEditorUiContext } from "../contexts/RuleEditorUiContext";
-import { Elements, OnLoadParams } from "react-flow-renderer";
 import { PluginDocumentation } from "../../modals/PluginDocumentation";
 
 interface RuleEditorViewProps {
@@ -31,15 +30,7 @@ export const RuleEditorView = ({
     const [modalShown, setModalShown] = React.useState(false);
     const [advancedParameterModeEnabled, setAdvancedParameterMode] = React.useState(false);
     const [currentRuleNodeInfo, setCurrentRuleNodeInfo] = React.useState<PluginDocumentation | undefined>(undefined);
-    const reactFlowWrapper = React.useRef<any>(null);
-    const [reactFlowInstance, setReactFlowInstance] = React.useState<OnLoadParams | undefined>(undefined);
-    // At the moment react-flow's selection logic is buggy in some places, e.g. https://github.com/wbkd/react-flow/issues/1314
-    // Until fixed, we will track selections ourselves and use them where bugs exist.
-    const [selectionState] = React.useState<{ elements: Elements | null }>({ elements: null });
-    const onSelection = React.useCallback((elements: Elements | null) => {
-        selectionState.elements = elements;
-    }, []);
-
+    const reactFlowWrapper = React.useRef<HTMLDivElement | null>(null);
     return (
         <RuleEditorUiContext.Provider
             value={{
@@ -48,16 +39,12 @@ export const RuleEditorView = ({
                 advancedParameterModeEnabled,
                 setAdvancedParameterMode,
                 reactFlowWrapper,
-                reactFlowInstance,
-                setReactFlowInstance,
                 currentRuleNodeInfo,
                 setCurrentRuleNodeInfo,
                 showRuleOnly,
                 readOnly: readOnlyMode,
                 hideMinimap,
                 zoomRange,
-                onSelection,
-                selectionState,
             }}
         >
             <>

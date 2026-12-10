@@ -1,23 +1,21 @@
-import type { ReactFlowExtendedPropsV9 } from "@eccenca/gui-elements";
+import type { ReactFlowExtendedPropsV12 } from "@eccenca/gui-elements";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import React from "react";
-import { ReactFlowProvider } from "react-flow-renderer";
+import { ReactFlowProvider } from "@xyflow/react";
 import { renderWrapper } from "../../../../../../../test/integration/TestHelper";
 import { RuleEditorCanvas } from "../RuleEditorCanvas";
-
-const FlowProvider: React.FC<{ children: React.JSX.Element }> = ReactFlowProvider;
 
 jest.mock("@eccenca/gui-elements", () => {
     const { createElement, forwardRef } = jest.requireActual<typeof React>("react");
     const edge = { id: "edge", source: "source", target: "target" };
     return {
         ...jest.requireActual("@eccenca/gui-elements"),
-        ReactFlowExtended: forwardRef<HTMLDivElement, ReactFlowExtendedPropsV9>(
-            ({ onElementClick, onEdgeContextMenu }, _ref) =>
+        ReactFlowExtended: forwardRef<HTMLDivElement, ReactFlowExtendedPropsV12>(
+            ({ onEdgeClick, onEdgeContextMenu }, _ref) =>
                 createElement(
                     "button",
                     {
-                        onClick: (event: React.MouseEvent) => onElementClick?.(event, edge),
+                        onClick: (event: React.MouseEvent) => onEdgeClick?.(event, edge),
                         onContextMenu: (event: React.MouseEvent) => onEdgeContextMenu?.(event, edge),
                     },
                     "Edge",
@@ -31,9 +29,9 @@ describe("Rule editor edge menu", () => {
 
     beforeEach(() => {
         renderWrapper(
-            <FlowProvider>
+            <ReactFlowProvider>
                 <RuleEditorCanvas />
-            </FlowProvider>,
+            </ReactFlowProvider>,
         );
     });
 

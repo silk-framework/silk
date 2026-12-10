@@ -1,4 +1,4 @@
-import { Edge, Node } from "react-flow-renderer";
+import { Edge, Node, XYPosition } from "@xyflow/react";
 import {
     IRuleNodeData,
     IRuleOperatorNode,
@@ -7,7 +7,6 @@ import {
     RuleEditorPatchableNodeProjection,
     RuleOperatorNodeParameters,
 } from "../RuleEditor.typings";
-import { XYPosition } from "react-flow-renderer/dist/types";
 import { IOperatorNodeParameterValueWithLabel } from "../../../taskViews/shared/rules/rule.typings";
 import { NodeDimensions } from "@eccenca/gui-elements";
 import { CSSProperties } from "react";
@@ -21,9 +20,9 @@ export interface ExternalRuleModelChangeCallbacks {
     undo: () => void;
 }
 
-export interface RuleEditorNode extends Node<NodeContentPropsWithBusinessData<IRuleNodeData>> {
-    data: NodeContentPropsWithBusinessData<IRuleNodeData>;
-}
+export type RuleEditorNodeData = NodeContentPropsWithBusinessData<IRuleNodeData>;
+export type RuleEditorNode = Node<RuleEditorNodeData>;
+export type RuleEditorElement = RuleEditorNode | Edge;
 
 export type RuleEditorNodeParameterValue = IOperatorNodeParameterValueWithLabel | string | undefined;
 export const ruleEditorNodeParameterValue = (value: RuleEditorNodeParameterValue): string | undefined => {
@@ -49,12 +48,12 @@ export type RuleModelChangeType =
 
 export interface AddNode {
     type: "Add node";
-    node: Node;
+    node: RuleEditorNode;
 }
 
 export interface DeleteNode {
     type: "Delete node";
-    node: Node;
+    node: RuleEditorNode;
 }
 
 export interface AddEdge {
@@ -121,16 +120,15 @@ const toRuleModelChanges = (ruleModelChange: RuleModelChangeType | RuleModelChan
 
 /** Convenience factory functions for rule model changes. */
 export const RuleModelChangesFactory = {
-    addNode: (node: Node): RuleModelChanges => toRuleModelChanges({ type: "Add node", node }),
-    addNodes: (nodes: Node[]): RuleModelChanges =>
+    addNode: (node: RuleEditorNode): RuleModelChanges => toRuleModelChanges({ type: "Add node", node }),
+    addNodes: (nodes: RuleEditorNode[]): RuleModelChanges =>
         toRuleModelChanges(
-            nodes.map((node: Node) => ({
+            nodes.map((node: RuleEditorNode) => ({
                 type: "Add node",
                 node,
             })),
         ),
-    deleteNode: (node: Node): RuleModelChanges => toRuleModelChanges({ type: "Delete node", node }),
-    deleteNodes: (nodes: Node[]): RuleModelChanges =>
+    deleteNodes: (nodes: RuleEditorNode[]): RuleModelChanges =>
         toRuleModelChanges(
             nodes.map((node) => ({
                 type: "Delete node",
@@ -145,7 +143,6 @@ export const RuleModelChangesFactory = {
                 edge,
             })),
         ),
-    deleteEdge: (edge: Edge): RuleModelChanges => toRuleModelChanges({ type: "Delete edge", edge }),
     deleteEdges: (edges: Edge[]): RuleModelChanges =>
         toRuleModelChanges(
             edges.map((edge) => ({
@@ -155,8 +152,6 @@ export const RuleModelChangesFactory = {
         ),
     changeNodeSize: (nodeId: string, from: NodeDimensions | undefined, to: NodeDimensions | undefined) =>
         toRuleModelChanges({ type: "Change node size", nodeId, from, to }),
-    changeNodePosition: (nodeId: string, from: XYPosition, to: XYPosition): RuleModelChanges =>
-        toRuleModelChanges({ type: "Change node position", nodeId, from, to }),
     changeStickyNodeProperties: (nodeId: string, from: StickyNodePropType, to: StickyNodePropType) =>
         toRuleModelChanges({ type: "Change sticky node style or content", nodeId, from, to }),
     changeNodeParameter: (

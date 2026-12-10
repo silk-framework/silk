@@ -18,7 +18,7 @@ import type {
 import type { IRuleSidebarPreConfiguredOperatorsTabConfig } from "../../../shared/RuleEditor/RuleEditor.typings";
 import type { IPreConfiguredRuleOperator } from "../../../shared/RuleEditor/view/sidebar/RuleEditorOperatorSidebar.typings";
 import type { InputPortDialogSubmitValue } from "../InputPortDialog";
-import type { XYPosition } from "react-flow-renderer/dist/types";
+import type { XYPosition } from "@xyflow/react";
 import type { RuleEditorSidebarDropRequest } from "../../../shared/RuleEditor/RuleEditor.typings";
 import { RuleEditorBaseProps } from "../../../shared/RuleEditor/RuleEditor";
 
@@ -912,7 +912,6 @@ describe("RuleBlockEditor", () => {
                 description: "Created from dragged sidebar item",
                 tags: ["taskViews.ruleBlock.inputPortsTab", "2"],
             },
-            true,
         );
         expect(editor.getRuleEditorProps().captureExternalSavedState?.()).toStrictEqual({
             ports: [

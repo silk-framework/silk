@@ -1,6 +1,6 @@
 import React from "react";
 import { EdgeTools } from "@eccenca/gui-elements/src/extensions/react-flow";
-import { XYPosition } from "react-flow-renderer/dist/types";
+import { XYPosition } from "@xyflow/react";
 import { Button } from "@eccenca/gui-elements";
 import { useTranslation } from "react-i18next";
 

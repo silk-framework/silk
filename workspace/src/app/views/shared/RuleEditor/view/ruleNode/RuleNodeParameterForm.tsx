@@ -63,7 +63,7 @@ export const RuleNodeParameterForm = ({
     };
 
     return (
-        <div key={"ruleNodeParameters"}>
+        <div key={"ruleNodeParameters"} className="nopan">
             {shownParameters.map(renderFormParameter)}
             {advancedSectionParameters.length > 0 ? (
                 <AdvancedOptionsArea

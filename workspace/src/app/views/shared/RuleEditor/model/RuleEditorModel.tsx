@@ -1,15 +1,5 @@
 import React, { useEffect } from "react";
-import {
-    Edge,
-    Elements,
-    Node,
-    OnLoadParams,
-    removeElements,
-    useStoreActions,
-    useStoreState,
-    useUpdateNodeInternals,
-    useZoomPanHelper,
-} from "react-flow-renderer";
+import { Edge, NodeSelectionChange, ReactFlowInstance, useNodesInitialized, XYPosition } from "@xyflow/react";
 import { RuleEditorModelContext } from "../contexts/RuleEditorModelContext";
 import { RuleEditorContext, RuleEditorContextProps } from "../contexts/RuleEditorContext";
 import { IOperatorCreateContext, IOperatorNodeOperations, ruleEditorModelUtilsFactory } from "./RuleEditorModel.utils";
@@ -40,6 +30,8 @@ import {
     ExecuteExternalRuleModelChange,
     ExternalRuleModelChangeCallbacks,
     PreparedClipboardPaste,
+    RuleClipboardTask,
+    RuleEditorElement,
     RuleEditorNode,
     RuleEditorNodeParameterValue,
     RuleModelChanges,
@@ -48,7 +40,7 @@ import {
     RuleNodeCopySerialization,
     StickyNodePropType,
 } from "./RuleEditorModel.typings";
-import { Connection, XYPosition } from "react-flow-renderer/dist/types";
+import reactFlowUtils from "../../ReactFlow/ReactFlow.utils";
 import { NodeContent, RuleNodeContentProps } from "../view/ruleNode/NodeContent";
 import { maxNumberValuePicker, setConditionalMap } from "../../../../utils/basicUtils";
 import { RuleEditorEvaluationContext, RuleEditorEvaluationContextProps } from "../contexts/RuleEditorEvaluationContext";
@@ -101,19 +93,29 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     const { registerError } = useErrorHandler();
     /** If set, then the model cannot be modified. */
     const [readOnlyState] = React.useState<{ enabled: boolean }>({ enabled: false });
+    const [saving, setSaving] = React.useState(false);
+    const savePending = React.useRef(false);
+    const pendingOperatorInsertions = React.useRef(0);
+    const [operatorInsertionPending, setOperatorInsertionPending] = React.useState(false);
+    const editGeneration = React.useRef(0);
+    const isReadOnly = () => readOnlyState.enabled || savePending.current;
+    const invalidatePendingEdits = () => {
+        pendingOperatorInsertions.current = 0;
+        setOperatorInsertionPending(false);
+        return ++editGeneration.current;
+    };
     /** react-flow instance used for fit-view (after init) and centering nodes from the model. */
-    const [reactFlowInstance, setReactFlowInstance] = React.useState<OnLoadParams | undefined>(undefined);
+    const [reactFlowInstance, setReactFlowInstance] = React.useState<ReactFlowInstance | undefined>(undefined);
     /** The nodes and edges of the rule editor. */
-    const [elements, setElements] = React.useState<Elements>([]);
+    const [elements, setElements] = React.useState<RuleEditorElement[]>([]);
     /** Increases whenever all canvas elements are reconstructed from the rule model. */
     const [initializationGeneration, setInitializationGeneration] = React.useState(0);
     /** Track the current elements, since the API methods changing the elements when run subsequently will otherwise work with the same elements.
      * Use the function changeElementsInternal to modify the elements instead of directly changing them. */
-    const [current] = React.useState<{ elements: Elements; evaluateQuickly: boolean }>({
+    const [current] = React.useState<{ elements: RuleEditorElement[]; evaluateQuickly: boolean }>({
         elements: [],
         evaluateQuickly: false,
     });
-    current.elements = elements;
     /** Rule editor context. */
     const ruleEditorContext = React.useContext<RuleEditorContextProps>(RuleEditorContext);
     /** The rule editor change history that will be used to UNDO changes. The changes are in the order they have been executed. */
@@ -124,18 +126,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     const [ruleRedoStack] = React.useState<ChangeStackType[]>([]);
     /** If there are changes that can be redone, i.e. that have been previously undone. */
     const [canRedo, setCanRedo] = React.useState<boolean>(false);
-    /** react-flow function to update a node position in the canvas. Just changing the position of the elements is not enough. */
-    const updateNodePos = useStoreActions((actions) => actions.updateNodePos);
-    /** The current zoom factor. */
-    const [, , zoom] = useStoreState((state) => state.transform);
-    /** Manages the parameters of rule nodes. This is done for performance reasons. Only stores diffs to the original value. */
+    /** Manages the parameters of rule nodes. Only stores diffs to the original value. */
     const [nodeParameters] = React.useState<Map<string, Map<string, RuleEditorNodeParameterValue>>>(new Map());
-    /** Update the internals of a node. This needs to be called in some cases in order to update the appearance of a node. */
-    const updateNodeInternals = useUpdateNodeInternals();
-    const resetSelectedElements = useStoreActions((a) => a.resetSelectedElements);
-    const setSelectedElements = useStoreActions((a) => a.setSelectedElements);
-    const unsetUserSelection = useStoreActions((actions) => actions.unsetUserSelection);
-    const setInteractive = useStoreActions((a) => a.setInteractive);
+    const nodesInitialized = useNodesInitialized();
     /** Map from node ID to (original) rule operator node. Used for validating connections. */
     const [nodeMap] = React.useState<Map<string, RuleTreeNode>>(new Map());
     // Stores the language filter config for each node, so the config object can be used in dependency lists.
@@ -148,10 +141,19 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     /** True while the editor is initializing. */
     const [initializing, setInitializing] = React.useState(true);
     const [utils] = React.useState(ruleEditorModelUtilsFactory());
+    const nodes = React.useMemo(() => utils.elementNodes(elements), [elements, utils]);
+    const edges = React.useMemo(() => utils.elementEdges(elements), [elements, utils]);
+    const pendingViewportSetup = React.useRef<{
+        generation: number;
+        needsLayout: boolean;
+        highlightId?: string;
+        started?: boolean;
+    }>();
     /** ID of the rule editor canvas. This is needed for the auto-layout operation. */
     const canvasId = `ruleEditor-react-flow-canvas-${ruleEditorContext.instanceId}`;
     /** when a node is clicked the selected nodes appears here */
-    const [selectedElements, _setSelectedElements] = React.useState<Elements | null>(null);
+    const [selectedElements, setSelectedElements] = React.useState<RuleEditorElement[]>([]);
+    const currentSelection = React.useRef<RuleEditorElement[]>([]);
     const [copiedNodesCount, setCopiedNodesCount] = React.useState<number>(0);
     // Flag if the rule has already been changed once
     const [savedOnce, setSavedOnce] = React.useState(false);
@@ -191,13 +193,49 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         }
     }, []);
 
-    const updateSelectedElements = React.useCallback((newSelectedElements: Elements | null) => {
-        clearTextSelection();
-        _setSelectedElements(newSelectedElements);
-    }, []);
+    const updateSelectedElements = React.useCallback(
+        (selection: RuleEditorElement[], shouldClearTextSelection = true) => {
+            if (shouldClearTextSelection) {
+                clearTextSelection();
+            }
+            currentSelection.current = selection;
+            setSelectedElements(selection);
+        },
+        [clearTextSelection],
+    );
 
-    /** react-flow related functions */
-    const { setCenter } = useZoomPanHelper();
+    const updateElements = (nextElements: RuleEditorElement[]) => {
+        current.elements = nextElements;
+        const selection = currentSelection.current;
+        if (selection.length) {
+            // Node and edge IDs can overlap, so resolve membership separately for each kind.
+            const nodeIds = new Set<string>();
+            const edgeIds = new Set<string>();
+            for (const element of nextElements) {
+                (utils.isNode(element) ? nodeIds : edgeIds).add(element.id);
+            }
+            const survivingSelection = selection.filter((element) =>
+                (utils.isNode(element) ? nodeIds : edgeIds).has(element.id),
+            );
+            if (survivingSelection.length !== selection.length) {
+                updateSelectedElements(survivingSelection, false);
+            }
+        }
+        setElements(nextElements);
+    };
+
+    const applySelectionChanges = (changes: NodeSelectionChange[], kind: "node" | "edge") => {
+        if (!changes.length) {
+            return;
+        }
+        const changesById = new Map(changes.map(({ id, selected }) => [id, selected]));
+        const isCurrentKind = kind === "node" ? utils.isNode : utils.isEdge;
+        const selection = currentSelection.current.filter(
+            (element) => !isCurrentKind(element) || !changesById.has(element.id),
+        );
+        const affected = current.elements.filter((element) => isCurrentKind(element) && changesById.get(element.id));
+        updateSelectedElements([...selection, ...affected]);
+    };
 
     React.useEffect(() => {
         if (copiedNodesCount) {
@@ -211,7 +249,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         if (ruleEditorContext.readOnlyMode || hotkeyContext.hotKeysDisabled) {
             return;
         }
-        const handlePaste = async (e) => {
+        const handlePaste = async (e: ClipboardEvent) => {
             const target = e.target as HTMLElement | null;
             if (
                 !target ||
@@ -227,22 +265,19 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             }
             await pasteNodes(e);
         };
-        const handleCopy = async (e) => {
-            const tagName = e.target.tagName;
-            const textSelection: Selection | null = document.getSelection();
-            const selectedText =
-                (textSelection?.rangeCount && textSelection.getRangeAt(0).toString()) || textSelection?.toString();
-            if (tagName === "INPUT" || selectedText !== "") {
-                // User tries to copy text from an input or from selected text somewhere else on the page, do not interfere
+        const handleCopy = (e: ClipboardEvent) => {
+            const target = e.target;
+            if (
+                (target instanceof HTMLElement &&
+                    (target.matches("input, textarea, select") || target.isContentEditable)) ||
+                document.getSelection()?.toString()
+            ) {
                 return;
             }
-            if (selectedElements) {
-                await copyNodes(
-                    selectedElements.map((n) => n.id),
-                    e,
-                );
-                e.preventDefault();
-            }
+            copyNodes(
+                utils.elementNodes(currentSelection.current).map(({ id }) => id),
+                e,
+            );
         };
         window.addEventListener("paste", handlePaste);
         window.addEventListener("copy", handleCopy);
@@ -291,7 +326,11 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     React.useEffect(() => {
         // Reset model on ID changes
         setSaveWarningMessages([]);
-        setElements([]);
+        pendingViewportSetup.current = undefined;
+        invalidatePendingEdits();
+        setInitializing(true);
+        updateElements([]);
+        updateSelectedElements([]);
     }, [ruleEditorContext.projectId, ruleEditorContext.editedItemId]);
 
     React.useEffect(() => {
@@ -317,33 +356,35 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     ]);
 
     React.useEffect(() => {
-        if (ruleEditorContext.readOnlyMode) {
-            setIsReadOnly(true);
-            setInteractive(false);
-        }
+        setIsReadOnly(!!ruleEditorContext.readOnlyMode);
     }, [ruleEditorContext.readOnlyMode]);
 
-    /** Validates a connection before its creation. */
-    const isValidConnection = (connection: Connection) => {
-        if (connection.source && connection.target && connection.targetHandle) {
-            return isValidEdge(connection.source, connection.target, connection.targetHandle);
-        } else {
-            return true;
-        }
-    };
-
-    const isValidEdge = (sourceNodeId: string, targetNodeId: string, targetHandleId: string) => {
+    const isValidEdge = (
+        sourceNodeId: string,
+        targetNodeId: string,
+        targetHandleId: string,
+        reconnectingEdge?: Edge,
+    ) => {
         // Convert rule tree nodes to a real (lazy) tree structure for validation convenience
         const convertNode = (ruleTreeNode: RuleTreeNode): RuleEditorValidationNode => {
             return {
                 node: ruleTreeNode.node,
                 inputs: () => {
-                    return ruleTreeNode.inputs.map((input) => {
-                        return input && nodeMap.has(input) ? convertNode(nodeMap.get(input)!!) : undefined;
+                    return ruleTreeNode.inputs.map((input, index) => {
+                        const isReconnectedInput =
+                            reconnectingEdge?.target === ruleTreeNode.node.nodeId &&
+                            reconnectingEdge.targetHandle === String(index) &&
+                            reconnectingEdge.source === input;
+                        return !isReconnectedInput && input && nodeMap.has(input)
+                            ? convertNode(nodeMap.get(input)!)
+                            : undefined;
                     });
                 },
                 output: () => {
-                    return ruleTreeNode.output && nodeMap.has(ruleTreeNode.output)
+                    const isReconnectedOutput =
+                        reconnectingEdge?.source === ruleTreeNode.node.nodeId &&
+                        reconnectingEdge.target === ruleTreeNode.output;
+                    return !isReconnectedOutput && ruleTreeNode.output && nodeMap.has(ruleTreeNode.output)
                         ? convertNode(nodeMap.get(ruleTreeNode.output)!!)
                         : undefined;
                 },
@@ -403,19 +444,18 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     /** Elements should only be changed via this function when needing the current elements.
      *
      * @param changeFn      The function that changes the elements.
-     * @param fixNodeInputs Either false for not doing anything or an array of node IDs that should be checked if they need
-     *                      a change of input handles.
+     * @param adjustInputPorts Whether to reconcile the nodes' input handles after the change.
      */
-    const changeElementsInternal = (changeFn: (elements: Elements) => Elements, fixNodeInputs: boolean = false) => {
-        current.elements = changeFn(current.elements);
-        if (fixNodeInputs) {
-            current.elements = fixNodeInputPortsInternal(current.elements);
-        }
-        setElements(current.elements);
+    const changeElementsInternal = (
+        changeFn: (elements: RuleEditorElement[]) => RuleEditorElement[],
+        adjustInputPorts: boolean = false,
+    ) => {
+        const nextElements = changeFn(current.elements);
+        updateElements(adjustInputPorts && !isReadOnly() ? fixNodeInputPortsInternal(nextElements) : nextElements);
     };
 
     /** Checks if there is the right amount of input handles per node and adjusts them if needed. */
-    const fixNodeInputPortsInternal = (elements: Elements): Elements => {
+    const fixNodeInputPortsInternal = (elements: RuleEditorElement[]): RuleEditorElement[] => {
         const maxOccupiedHandle = new Map<string, number>();
         // Compute the larges handle index per node
         utils.elementEdges(elements).forEach((edge) => {
@@ -451,18 +491,6 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                             handles: [...utils.nonInputHandles(node), ...utils.createInputHandles(newNumberOfHandles)],
                         },
                     };
-                    // This need to be done every time the handles of a node have been changed, else the UI does not show the current state
-                    // Looks like the FF/Gecko need 25m timeout to work like intended, see https://chat.eccenca.com/eccenca/pl/zifiwak4i3brbgo3r83aayy34h
-                    // TODO: this timeout process looks like a workaround, maybe we can fix this by another method
-                    const updateNodeInternalsTimeout =
-                        !window.navigator.userAgent ||
-                        (window.navigator.userAgent.includes("Gecko") &&
-                            !window.navigator.userAgent.includes("like Gecko"))
-                            ? 30
-                            : 1;
-                    setTimeout(() => {
-                        updateNodeInternals(node.id);
-                    }, updateNodeInternalsTimeout);
                     return nodeWithNewHandles;
                 } else {
                     return node;
@@ -535,12 +563,16 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         setSavedStatePosition(redoStackHasMarker || savedStatePosition === "before" ? "before" : "after");
     };
 
-    const markSavedState = (ruleOperatorNodesToMark: IRuleOperatorNode[], stickyNotesToMark: StickyNote[]) => {
+    const markSavedState = (
+        ruleOperatorNodesToMark: IRuleOperatorNode[],
+        stickyNotesToMark: StickyNote[],
+        externalSavedState: unknown,
+    ) => {
         savedStateVersion.current += 1;
         savedRuleState.current = {
             ruleOperatorNodes: JSON.parse(JSON.stringify(ruleOperatorNodesToMark)),
             stickyNotes: JSON.parse(JSON.stringify(stickyNotesToMark)),
-            externalSavedState: ruleEditorContext.captureExternalSavedState?.(),
+            externalSavedState,
         };
         ruleUndoStack.push({ type: SAVED_STATE_MARKER, version: savedStateVersion.current });
         setSavedStatePosition("current");
@@ -548,7 +580,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
 
     /** Starts a new change transaction than can be undone/redone in one step. */
     const startChangeTransaction = () => {
-        ruleUndoStack.push(TRANSACTION_BOUNDARY);
+        if (!isReadOnly()) {
+            ruleUndoStack.push(TRANSACTION_BOUNDARY);
+        }
     };
 
     const startRedoChangeTransaction = (): void => {
@@ -621,6 +655,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
 
     /** Undo the last change-transaction. */
     const undo = (): boolean => {
+        if (isReadOnly()) {
+            return false;
+        }
         const changesToUndo = changeTransactionOperations(ruleUndoStack, ruleRedoStack);
         if (changesToUndo.length > 0) {
             // Undo changes and create redo transaction
@@ -636,7 +673,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 });
                 return currentElements;
             });
-            resetSelectedElements();
+            updateSelectedElements([]);
         }
         updateCanUndo();
         updateCanRedo();
@@ -646,6 +683,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
 
     /** Redo the last change-transaction. */
     const redo = () => {
+        if (isReadOnly()) {
+            return false;
+        }
         const changesToRedo = changeTransactionOperations(ruleRedoStack, ruleUndoStack);
         if (changesToRedo.length > 0) {
             // Redo changes and create Undo transaction
@@ -758,7 +798,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
 
     /** Adds a change action to the history / UNDO stack. */
     const addRuleModelChange = (ruleModelChange: RuleModelChanges, resetRedoStack: boolean) => {
-        if (readOnlyState.enabled) {
+        if (isReadOnly()) {
             return;
         }
         // Clear redo stack, starting a new "branch", former redo operations might have become invalid
@@ -827,11 +867,11 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
      */
     const executeRuleModelChangeInternal = (
         ruleModelChange: RuleModelChanges,
-        currentElements: Elements,
+        currentElements: RuleEditorElement[],
         isUndoOrRedo: boolean = false,
         ignoreReadOnlyState: boolean = false,
-    ): Elements => {
-        if (readOnlyState.enabled && !ignoreReadOnlyState) {
+    ): RuleEditorElement[] => {
+        if (isReadOnly() && !ignoreReadOnlyState) {
             return currentElements;
         }
         const groupedChanges = groupedRuleModelChanges(ruleModelChange);
@@ -914,9 +954,6 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                             const node = utils.asNode(elem)!!;
                             const withoutNormalInputHandles = utils.nonInputHandles(node);
                             // This need to be done every time the handles of a node have been changed, else the UI does not show the current state
-                            setTimeout(() => {
-                                updateNodeInternals(node.id);
-                            }, 1);
                             return {
                                 ...node,
                                 data: {
@@ -950,6 +987,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                                 const currentRuleNode = utils.asNode(elem)!!;
                                 const businessData = currentRuleNode.data.businessData;
                                 const op = businessData.originalRuleOperatorNode;
+                                if (!op) {
+                                    return currentRuleNode;
+                                }
                                 return {
                                     ...currentRuleNode,
                                     data: {
@@ -1005,8 +1045,8 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     /** Adds a rule model change action to the undo stack and executes the change on the model. */
     const addAndExecuteRuleModelChangeInternal = (
         ruleModelChange: RuleModelChanges,
-        currentElements: Elements,
-    ): Elements => {
+        currentElements: RuleEditorElement[],
+    ): RuleEditorElement[] => {
         addRuleModelChange(ruleModelChange, true);
         return executeRuleModelChangeInternal(ruleModelChange, currentElements);
     };
@@ -1017,7 +1057,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         );
     };
 
-    const addEdgesToNodeMapInternal = (elementsToAdd: Elements) => {
+    const addEdgesToNodeMapInternal = (elementsToAdd: RuleEditorElement[]) => {
         elementsToAdd.forEach((elem) => {
             if (utils.isEdge(elem)) {
                 const edge = utils.asEdge(elem)!!;
@@ -1036,7 +1076,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         });
     };
 
-    const deleteEdgesFromNodeMapInternal = (elementsToDelete: Elements) => {
+    const deleteEdgesFromNodeMapInternal = (elementsToDelete: RuleEditorElement[]) => {
         elementsToDelete.forEach((elem) => {
             if (utils.isEdge(elem)) {
                 const edge = utils.asEdge(elem)!!;
@@ -1060,17 +1100,28 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
      * Functions that change the react-flow model state.
      **/
     // Add new elements to react-flow model
-    const addElementsInternal = (elementsToAdd: Elements, els: Elements): Elements => {
+    const addElementsInternal = (elementsToAdd: RuleEditorElement[], els: RuleEditorElement[]): RuleEditorElement[] => {
         addEdgesToNodeMapInternal(elementsToAdd);
         return [...els, ...elementsToAdd];
     };
     // Delete multiple elements and return updated elements array
-    const deleteElementsInternal = (elementsToRemove: Elements, els: Elements): Elements => {
+    const deleteElementsInternal = (
+        elementsToRemove: RuleEditorElement[],
+        els: RuleEditorElement[],
+    ): RuleEditorElement[] => {
         deleteEdgesFromNodeMapInternal(elementsToRemove);
-        return removeElements(elementsToRemove, els);
+        const remaining = reactFlowUtils.removeElements(elementsToRemove, {
+            nodes: utils.elementNodes(els),
+            edges: utils.elementEdges(els),
+        });
+        const remainingElements = new Set<RuleEditorElement>([...remaining.nodes, ...remaining.edges]);
+        return els.filter((element) => remainingElements.has(element));
     };
     // Change the position of nodes
-    const changeNodePositionsInternal = (nodesToMove: Map<string, XYPosition>, els: Elements): Elements => {
+    const changeNodePositionsInternal = (
+        nodesToMove: Map<string, XYPosition>,
+        els: RuleEditorElement[],
+    ): RuleEditorElement[] => {
         return els.map((elem) => {
             if (utils.isNode(elem) && nodesToMove.has(elem.id)) {
                 const node = utils.asNode(elem)!!;
@@ -1080,8 +1131,6 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                     data: { ...node.data },
                     position: newPosition,
                 };
-                // This must be triggered, else the new position will not be rendered
-                setTimeout(() => updateNodePos({ id: node.id, pos: newPosition }), 50);
                 return movedNode;
             } else {
                 return elem;
@@ -1091,7 +1140,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
 
     const changeNodeSizeInternal = (
         elementsWithSizeChanges: Map<string, NodeDimensions | undefined>,
-        els: Elements,
+        els: RuleEditorElement[],
     ) => {
         return els.map((elem) => {
             if (utils.isNode(elem) && elementsWithSizeChanges.has(elem.id)) {
@@ -1114,6 +1163,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     ): RuleEditorNode => {
         const businessData = currentNode.data.businessData;
         const originalRuleOperatorNode = businessData.originalRuleOperatorNode;
+        if (!originalRuleOperatorNode) {
+            return currentNode;
+        }
         const updatedOriginalRuleOperatorNode = {
             ...originalRuleOperatorNode,
             ...patch,
@@ -1164,8 +1216,8 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
 
     const changeNodeMetaDataInternal = (
         nodeMetaDataChanges: Map<string, RuleEditorPatchableNodeProjection>,
-        els: Elements,
-    ): Elements => {
+        els: RuleEditorElement[],
+    ): RuleEditorElement[] => {
         return els.map((elem) => {
             if (utils.isNode(elem) && elem.type !== "stickynote" && nodeMetaDataChanges.has(elem.id)) {
                 return updatedRuleEditorNodeMetaData(utils.asNode(elem)!!, nodeMetaDataChanges.get(elem.id)!!);
@@ -1177,7 +1229,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
 
     const changeStickyNodePropertiesInternal = (
         stickyNodesWithChanges: Map<string, StickyNodePropType>,
-        els: Elements,
+        els: RuleEditorElement[],
     ) => {
         return els.map((elem) => {
             if (utils.isNode(elem) && stickyNodesWithChanges.has(elem.id)) {
@@ -1311,7 +1363,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         position: XYPosition,
         dimension?: NodeDimensions,
         id?: string,
-    ): Node => {
+    ): RuleEditorNode => {
         const style = nodeDefaultUtils.generateStyleWithColor(color);
         const stickyId = id ?? utils.freshNodeId("sticky");
         return {
@@ -1319,6 +1371,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             type: LINKING_NODE_TYPES.stickynote,
             position,
             data: {
+                label: "",
                 size: "medium",
                 handles: [],
                 nodeDimensions: dimension,
@@ -1338,10 +1391,6 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             },
         };
     };
-    const deselectNodes = useStoreActions((actions) => actions.resetSelectedElements);
-
-    const selectNodes = useStoreActions((actions) => actions.setSelectedElements);
-
     /**
      *
      * @param stickyNote {string} markdown content
@@ -1352,14 +1401,20 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
      * @param color {string}
      */
     const addStickyNode = (stickyNote: string, position: XYPosition, color: string) => {
+        if (isReadOnly()) {
+            return;
+        }
         if (reactFlowInstance && ruleEditorContext.operatorSpec) {
             const stickyNoteNode = createStickyNodeInternal(color, stickyNote, position);
             changeElementsInternal((elements) => {
-                deselectNodes(elements);
-                selectNodes([stickyNoteNode]);
-                const updatedElements = [...elements, stickyNoteNode];
                 startChangeTransaction();
-                addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addNode(stickyNoteNode), elements);
+                const updatedElements = addAndExecuteRuleModelChangeInternal(
+                    RuleModelChangesFactory.addNode(stickyNoteNode),
+                    elements,
+                );
+                if (updatedElements !== elements) {
+                    updateSelectedElements([stickyNoteNode]);
+                }
                 return updatedElements;
             });
         } else {
@@ -1377,6 +1432,30 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
      * The must not change model elements directly.
      **/
 
+    const resolveDefaultParameterLabels = async (
+        pluginId: string,
+        parameterIds: string[],
+        parameterValues?: RuleOperatorNodeParameters,
+    ): Promise<RuleOperatorNodeParameters> => {
+        const values = { ...parameterValues };
+        try {
+            const { data } = await requestRuleOperatorPluginDetails(pluginId, false, true);
+            const labelledDefaults = parameterIds.flatMap((id) => {
+                const value = data.properties[id]?.value;
+                return value ? [[id, value] as const] : [];
+            });
+            return { ...values, ...Object.fromEntries(labelledDefaults) };
+        } catch (ex) {
+            registerError(
+                "RuleEditorModel.requestRuleOperatorPluginDetails",
+                "Could not fetch rule operator plugin details. Human-readable labels for default values might be missing.",
+                ex,
+                { errorNotificationInstanceId: RULE_EDITOR_NOTIFICATION_INSTANCE },
+            );
+            return values;
+        }
+    };
+
     /** Add a new node from the rule operators list. */
     const addNode = async (
         ruleOperator: IRuleOperator,
@@ -1384,56 +1463,53 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         overwriteParameterValues?: RuleOperatorNodeParameters,
         overwriteNodeMetaData?: RuleEditorPatchableNodeProjection,
     ) => {
-        const parametersNeedingALabel = Object.entries(ruleOperator.parameterSpecification).filter(
-            ([paramId, paramSpec]) => {
-                return (
+        const generation = editGeneration.current;
+        if (isReadOnly()) {
+            return;
+        }
+        const parametersNeedingALabel = Object.entries(ruleOperator.parameterSpecification)
+            .filter(
+                ([paramId, paramSpec]) =>
                     paramSpec.autoCompletion?.autoCompleteValueWithLabels &&
                     !overwriteParameterValues?.[paramId] &&
-                    paramSpec.defaultValue
-                );
-            },
-        );
-        const updatedOverwriteParameterValues = Object.create(null);
-        Object.entries(overwriteParameterValues ?? {}).forEach(([p, v]) => (updatedOverwriteParameterValues[p] = v));
-        if (parametersNeedingALabel.length) {
-            // Fetch labels for default parameters
-            try {
-                const pluginDetailsWithLabel = (
-                    await requestRuleOperatorPluginDetails(ruleOperator.pluginId, false, true)
-                ).data;
-                parametersNeedingALabel.forEach(([paramId]) => {
-                    const labelledValue = pluginDetailsWithLabel.properties[paramId]?.value;
-                    if (labelledValue) {
-                        updatedOverwriteParameterValues[paramId] = labelledValue;
-                    }
+                    paramSpec.defaultValue,
+            )
+            .map(([paramId]) => paramId);
+        const needsLabels = parametersNeedingALabel.length > 0;
+        if (needsLabels) {
+            pendingOperatorInsertions.current += 1;
+            setOperatorInsertionPending(true);
+        }
+        try {
+            const parameterValues = needsLabels
+                ? await resolveDefaultParameterLabels(
+                      ruleOperator.pluginId,
+                      parametersNeedingALabel,
+                      overwriteParameterValues,
+                  )
+                : overwriteParameterValues;
+            if (isReadOnly() || generation !== editGeneration.current) {
+                return;
+            }
+            const newNode = createNodeInternal(ruleOperator, position, parameterValues, overwriteNodeMetaData);
+            if (newNode) {
+                changeElementsInternal((els) => {
+                    return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addNode(newNode), els);
                 });
-            } catch (ex) {
-                registerError(
-                    "RuleEditorModel.requestRuleOperatorPluginDetails",
-                    "Could not fetch rule operator plugin details. Human-readable labels for default values might be missing.",
-                    ex,
-                    { errorNotificationInstanceId: RULE_EDITOR_NOTIFICATION_INSTANCE },
+            } else {
+                console.warn(
+                    "No new node has been created.",
+                    ruleOperator,
+                    position,
+                    overwriteParameterValues,
+                    overwriteNodeMetaData,
                 );
             }
-        }
-        const newNode = createNodeInternal(
-            ruleOperator,
-            position,
-            updatedOverwriteParameterValues,
-            overwriteNodeMetaData,
-        );
-        if (newNode) {
-            changeElementsInternal((els) => {
-                return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addNode(newNode), els);
-            });
-        } else {
-            console.warn(
-                "No new node has been created.",
-                ruleOperator,
-                position,
-                overwriteParameterValues,
-                overwriteNodeMetaData,
-            );
+        } finally {
+            if (needsLabels && generation === editGeneration.current) {
+                pendingOperatorInsertions.current -= 1;
+                setOperatorInsertionPending(pendingOperatorInsertions.current > 0);
+            }
         }
     };
 
@@ -1454,7 +1530,6 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
      * @param pluginId   ID of the plugin
      * @param position   Position on the canvas.
      * @param overwriteParameterValues If initial parameters should be overwritten by different values.
-     * @param isCanvasPosition If the given position is the position of the currently displayed canvas, else it is the node's real position.
      */
     const addNodeByPlugin = (
         pluginType: string,
@@ -1462,59 +1537,43 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         position: XYPosition,
         overwriteParameterValues?: RuleOperatorNodeParameters,
         overwriteNodeMetaData?: RuleEditorPatchableNodeProjection,
-        isCanvasPosition: boolean = false,
     ) => {
-        // FIXME: Move position calculation into view code
-        const realPosition = isCanvasPosition && reactFlowInstance ? reactFlowInstance.project(position) : position;
         const op = fetchRuleOperatorByPluginId(pluginId, pluginType);
         if (op) {
-            addNode(op, realPosition, overwriteParameterValues, overwriteNodeMetaData);
+            addNode(op, position, overwriteParameterValues, overwriteNodeMetaData);
         }
     };
 
-    // Finds all edges that are connected to any of the given nodes.
-    const findEdgesOfNodes = (nodeIds: Set<string>, elements: Elements): Edge[] => {
-        return elements.filter((elem) => {
-            const edge = utils.asEdge(elem);
-            return edge && (nodeIds.has(edge.source) || nodeIds.has(edge.target));
-        }) as Edge[];
-    };
-
-    /** Deletes a single rule node. */
-    const deleteNode = (nodeId: string) => {
-        changeElementsInternal((els) => {
-            const node = utils.asNode(els.find((n) => utils.isNode(n) && n.id === nodeId));
-            if (node) {
-                // Need to record edge changes first
-                const edges = findEdgesOfNodes(new Set([node.id]), els);
-                const withoutEdges = addAndExecuteRuleModelChangeInternal(
-                    RuleModelChangesFactory.deleteEdges(edges),
-                    els,
-                );
-                return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.deleteNode(node), withoutEdges);
-            } else {
-                return els;
+    /** Delete the selected nodes, explicit edges, and any edges incident to the nodes. */
+    const deleteSelection = (nodeIds: string[], edgeIds: string[] = []) => {
+        changeElementsInternal((elements) => {
+            const nodes = utils.nodesById(elements, nodeIds);
+            const selectedNodeIds = new Set(nodeIds);
+            const selectedEdgeIds = new Set(edgeIds);
+            const elementEdges = utils.elementEdges(elements);
+            const edges = new Set([
+                ...elementEdges.filter(
+                    ({ source, target }) => selectedNodeIds.has(source) || selectedNodeIds.has(target),
+                ),
+                ...elementEdges.filter(({ id }) => selectedEdgeIds.has(id)),
+            ]);
+            if (!nodes.length && !edges.size) {
+                return elements;
             }
+            return addAndExecuteRuleModelChangeInternal(
+                {
+                    operations: [
+                        ...RuleModelChangesFactory.deleteEdges([...edges]).operations,
+                        ...RuleModelChangesFactory.deleteNodes(nodes).operations,
+                    ],
+                },
+                elements,
+            );
         }, true);
     };
 
-    /** Delete multiple nodes, e.g. from a selection. */
-    const deleteNodes = (nodeIds: string[]) => {
-        changeElementsInternal((els) => {
-            const nodes = utils.nodesById(els, nodeIds);
-            if (nodes.length > 0) {
-                // Need to record edge changes first
-                const edges = findEdgesOfNodes(new Set(nodeIds), els);
-                const withoutEdges = addAndExecuteRuleModelChangeInternal(
-                    RuleModelChangesFactory.deleteEdges(edges),
-                    els,
-                );
-                return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.deleteNodes(nodes), withoutEdges);
-            } else {
-                return els;
-            }
-        }, true);
-    };
+    const deleteNode = (nodeId: string) => deleteSelection([nodeId]);
+    const deleteNodes = (nodeIds: string[]) => deleteSelection(nodeIds);
 
     /** Add a new edge.
      *
@@ -1529,11 +1588,19 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         targetNodeId: string,
         targetHandleId: HandleDefaultProps["id"],
         previousTargetHandle?: string,
+        reconnectingEdge?: Edge,
     ) => {
-        if (targetHandleId && !isValidEdge(sourceNodeId, targetNodeId, targetHandleId)) {
+        if (
+            isReadOnly() ||
+            (targetHandleId && !isValidEdge(sourceNodeId, targetNodeId, targetHandleId, reconnectingEdge))
+        ) {
             return;
         }
         changeElementsInternal((els) => {
+            const originalEdge = reconnectingEdge && utils.edgeById(els, reconnectingEdge.id);
+            if (reconnectingEdge && !originalEdge) {
+                return els;
+            }
             let currentElements = els;
             let toTargetHandleId: HandleDefaultProps["id"] = targetHandleId;
             if (!targetHandleId) {
@@ -1542,18 +1609,18 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 if (!node) {
                     return currentElements;
                 }
-                const inputHandles = (node!!.data.handles ?? []).filter(
-                    (handle) => handle.type === "target" && !handle.category,
-                );
+                const inputHandles = utils.inputHandles(node);
                 const existingConnections = utils.findEdges({ elements: currentElements, target: targetNodeId });
                 const occupiedHandles = new Set<string | null | undefined>(
-                    existingConnections.map((edge) => edge.targetHandle),
+                    existingConnections
+                        .filter((edge) => edge.id !== reconnectingEdge?.id)
+                        .map((edge) => edge.targetHandle),
                 );
                 const freeHandle = inputHandles.find(
                     (handle) =>
                         handle.id &&
                         !occupiedHandles.has(handle.id) &&
-                        isValidEdge(sourceNodeId, targetNodeId, handle.id),
+                        isValidEdge(sourceNodeId, targetNodeId, handle.id, reconnectingEdge),
                 );
                 if (freeHandle) {
                     // Connect to free handle
@@ -1563,13 +1630,22 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                     return currentElements;
                 }
             }
-            // Remove existing edges to the same target port and from the same source node
-            const existingEdgesToSameNodeHandle = targetHandleId
-                ? utils.findEdges({
-                      elements: currentElements,
-                      target: targetNodeId,
-                      targetHandle: targetHandleId,
-                  })
+            if (
+                reconnectingEdge?.source === sourceNodeId &&
+                reconnectingEdge.target === targetNodeId &&
+                reconnectingEdge.targetHandle === toTargetHandleId
+            ) {
+                return els;
+            }
+            // Remove existing edges to the same target port and from the same source node.
+            const existingEdgesToSameNodeHandle = toTargetHandleId
+                ? utils
+                      .findEdges({
+                          elements: currentElements,
+                          target: targetNodeId,
+                          targetHandle: toTargetHandleId,
+                      })
+                      .filter((edge) => edge.id !== reconnectingEdge?.id)
                 : [];
             const existingEdgesFromSameSource = utils
                 .findEdges({
@@ -1577,10 +1653,13 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                     source: sourceNodeId,
                 })
                 .filter((edge) => !existingEdgesToSameNodeHandle.find((otherEdge) => edge.id === otherEdge.id));
-            const existingEdges = [...existingEdgesToSameNodeHandle, ...existingEdgesFromSameSource];
-            if (existingEdges.length > 0) {
+            const existingEdges = new Set([...existingEdgesToSameNodeHandle, ...existingEdgesFromSameSource]);
+            if (originalEdge) {
+                existingEdges.add(originalEdge);
+            }
+            if (existingEdges.size > 0) {
                 currentElements = addAndExecuteRuleModelChangeInternal(
-                    RuleModelChangesFactory.deleteEdges(existingEdges),
+                    RuleModelChangesFactory.deleteEdges([...existingEdges]),
                     currentElements,
                 );
             }
@@ -1604,38 +1683,44 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         }, true);
     };
 
-    /** Deletes a single edge. */
-    const deleteEdge = (edgeId: string, updateHandles?: boolean) => {
-        changeElementsInternal((els) => {
-            const edge = utils.edgeById(els, edgeId);
-            if (edge) {
-                return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.deleteEdge(edge), els);
-            } else {
-                return els;
-            }
-        }, updateHandles ?? true);
-    };
+    const reconnectEdge = (edge: Edge, source: string, target: string, targetHandle?: string) =>
+        addEdge(
+            source,
+            target,
+            targetHandle,
+            edge.target === target ? (edge.targetHandle ?? undefined) : undefined,
+            edge,
+        );
 
-    /** Delete multiple edges. */
-    const deleteEdges = (edgeIds: string[]) => {
-        changeElementsInternal((els) => {
-            const edges = utils.edgesById(els, edgeIds);
-            if (edges.length > 0) {
-                return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.deleteEdges(edges), els);
-            } else {
-                return els;
-            }
-        }, true);
-    };
-
-    const pasteNodes = async (e: any) => {
+    const pasteNodes = async (e: ClipboardEvent) => {
+        const generation = editGeneration.current;
+        if (isReadOnly()) {
+            return;
+        }
+        const clipboardData = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("Text");
+        if (!clipboardData) {
+            return;
+        }
+        let task: RuleClipboardTask | undefined;
         try {
-            const clipboardData = e.clipboardData?.getData("text/plain") || e.clipboardData?.getData("Text");
-            const pasteInfo = JSON.parse(clipboardData); // Parse JSON
-            if (pasteInfo.task) {
-                const preparedPaste = ((await ruleEditorContext.prepareClipboardPaste?.(pasteInfo.task)) ?? {
-                    taskData: pasteInfo.task.data,
-                }) as PreparedClipboardPaste;
+            task = JSON.parse(clipboardData)?.task;
+        } catch {
+            registerError("RuleEditorModel.pasteCopiedNodes", t("RuleEditor.clipboard.noRuleData"), null, {
+                errorNotificationInstanceId: RULE_EDITOR_NOTIFICATION_INSTANCE,
+                intent: "warning",
+            });
+            return;
+        }
+        try {
+            if (task && Array.isArray(task.data?.nodes) && task.data.nodes.length && Array.isArray(task.data.edges)) {
+                const preparedPaste: PreparedClipboardPaste = (await ruleEditorContext.prepareClipboardPaste?.(
+                    task,
+                )) ?? {
+                    taskData: task.data,
+                };
+                if (isReadOnly() || generation !== editGeneration.current) {
+                    return;
+                }
                 const { taskData: preparedTaskData, externalChange } = preparedPaste;
                 changeElementsInternal((els) => {
                     const nodes: RuleNodeCopySerialization[] = preparedTaskData.nodes ?? [];
@@ -1671,6 +1756,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                             });
                         }
                     });
+                    if (!newNodes.length) {
+                        return els;
+                    }
                     const newEdges: Edge[] = [];
                     preparedTaskData.edges.forEach((edge) => {
                         if (
@@ -1700,72 +1788,58 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                         RuleModelChangesFactory.addNodes(newNodes),
                         withExternalChange,
                     );
-                    resetSelectedElements();
-                    setTimeout(() => {
-                        unsetUserSelection();
-                        clearTextSelection();
-                        setSelectedElements([...newNodes, ...newEdges]);
-                    }, 100);
+                    updateSelectedElements([...newNodes, ...newEdges]);
                     return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addEdges(newEdges), withNodes);
                 });
             }
         } catch (err) {
-            //todo handle errors
-            const unExpectedTokenError = /Unexpected token/.exec(err?.message ?? "");
-            if (unExpectedTokenError) {
-                //that is, not the expected json format that contains nodes
-                registerError(
-                    "RuleEditorModel.pasteCopiedNodes",
-                    "No operator has been found in the pasted data",
-                    err,
-                    { errorNotificationInstanceId: RULE_EDITOR_NOTIFICATION_INSTANCE, intent: "warning" },
-                );
-            } else {
-                registerError("RuleEditorModel.pasteCopiedNodes", err?.message, err, {
-                    errorNotificationInstanceId: RULE_EDITOR_NOTIFICATION_INSTANCE,
-                    intent: "warning",
-                });
-            }
+            registerError("RuleEditorModel.pasteCopiedNodes", err?.message, err, {
+                errorNotificationInstanceId: RULE_EDITOR_NOTIFICATION_INSTANCE,
+                intent: "warning",
+            });
         }
     };
 
-    const copyNodes = async (nodeIds: string[], event?: any) => {
-        //Get nodes and related edges
-        const nodeId2InputHandleMap = new Map<string, Set<string>>(nodeIds.map((id) => [id, new Set()]));
+    const copyNodes = (nodeIds: string[], event?: ClipboardEvent) => {
+        if (!nodeIds.length || (event && !event.clipboardData)) {
+            return;
+        }
+        const sourceNodes = utils.nodesById(current.elements, nodeIds).flatMap((node) => {
+            const operator = node.data.businessData.originalRuleOperatorNode;
+            return operator ? [{ node, operator }] : [];
+        });
+        if (!sourceNodes.length) {
+            return;
+        }
+        const copiedNodeIds = sourceNodes.map(({ node }) => node.id);
+        const nodeId2InputHandleMap = new Map<string, Set<string>>(copiedNodeIds.map((id) => [id, new Set()]));
         const edges: Partial<Edge>[] = [];
 
-        elements.forEach((elem) => {
-            if (utils.isEdge(elem)) {
-                const edge = utils.asEdge(elem)!!;
-                if (nodeId2InputHandleMap.has(edge.source) && nodeId2InputHandleMap.has(edge.target)) {
-                    //edges worthy of copying
-                    edges.push({
-                        source: edge.source,
-                        target: edge.target,
-                        targetHandle: edge.targetHandle,
-                        type: edge.type ?? "step",
-                    });
-                    typeof edge.targetHandle === "string" &&
-                        nodeId2InputHandleMap.get(edge.target)!.add(edge.targetHandle);
+        for (const edge of utils.elementEdges(current.elements)) {
+            const targetHandles = nodeId2InputHandleMap.get(edge.target);
+            if (nodeId2InputHandleMap.has(edge.source) && targetHandles) {
+                edges.push({
+                    source: edge.source,
+                    target: edge.target,
+                    targetHandle: edge.targetHandle,
+                    type: edge.type ?? "step",
+                });
+                if (typeof edge.targetHandle === "string") {
+                    targetHandles.add(edge.targetHandle);
                 }
             }
-        });
+        }
 
-        const originalNodes = utils.nodesById(current.elements, nodeIds);
-        const nodes: RuleNodeCopySerialization[] = originalNodes.map((node) => {
-            const ruleOperatorNode = node.data.businessData.originalRuleOperatorNode;
-            return {
-                nodeId: node.id,
-                pluginId: ruleOperatorNode.pluginId,
-                pluginType: ruleOperatorNode.pluginType,
-                position: node.position,
-                dimension: node.data.nodeDimensions,
-                parameters: Object.fromEntries(nodeParameters.get(node.id) ?? new Map()),
-                inputHandleIds: [...nodeId2InputHandleMap.get(node.id)!],
-            };
-        });
+        const nodes: RuleNodeCopySerialization[] = sourceNodes.map(({ node, operator }) => ({
+            nodeId: node.id,
+            pluginId: operator.pluginId,
+            pluginType: operator.pluginType,
+            position: node.position,
+            dimension: node.data.nodeDimensions,
+            parameters: Object.fromEntries(nodeParameters.get(node.id) ?? new Map()),
+            inputHandleIds: [...nodeId2InputHandleMap.get(node.id)!],
+        }));
 
-        //paste to clipboard.
         const { projectId, editedItemId } = ruleEditorContext;
         const task = {
             data: {
@@ -1778,7 +1852,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 task: editedItemId,
             },
         };
-        const editorData = ruleEditorContext.extendClipboardCopy?.(task, nodeIds);
+        const editorData = ruleEditorContext.extendClipboardCopy?.(task, copiedNodeIds);
         const data = JSON.stringify({
             task: {
                 ...task,
@@ -1786,7 +1860,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             },
         });
         if (event) {
-            event.clipboardData.setData("text/plain", data);
+            event.clipboardData?.setData("text/plain", data);
             event.preventDefault();
         } else {
             void copyToClipboard(data);
@@ -1796,12 +1870,18 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
 
     /** Copy and paste nodes with a given offset. */
     const copyAndPasteNodes = (nodeIds: string[], offset: XYPosition = { x: 100, y: 100 }) => {
+        if (isReadOnly()) {
+            return;
+        }
         changeElementsInternal((els) => {
             const originalNodes = utils.nodesById(els, nodeIds);
             const nodeIdMap = new Map<string, string>();
             const newNodes: RuleEditorNode[] = [];
             originalNodes.forEach((node) => {
                 const origRuleOperatorNode = node.data.businessData.originalRuleOperatorNode;
+                if (!origRuleOperatorNode) {
+                    return;
+                }
                 const position = { x: node.position.x + offset.x, y: node.position.y + offset.y };
                 const op = fetchRuleOperatorByPluginId(origRuleOperatorNode.pluginId, origRuleOperatorNode.pluginType);
                 if (op) {
@@ -1816,6 +1896,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                     }
                 }
             });
+            if (!newNodes.length) {
+                return els;
+            }
             const newEdges: Edge[] = [];
             els.forEach((elem) => {
                 if (utils.isEdge(elem)) {
@@ -1832,12 +1915,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 }
             });
             const withNodes = addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addNodes(newNodes), els);
-            resetSelectedElements();
-            setTimeout(() => {
-                unsetUserSelection();
-                clearTextSelection();
-                setSelectedElements([...newNodes, ...newEdges]);
-            }, 100);
+            updateSelectedElements([...newNodes, ...newEdges]);
             return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addEdges(newEdges), withNodes);
         });
     };
@@ -1925,49 +2003,36 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         }
     };
 
-    /** Move a node to a new position. */
-    const moveNode = (nodeId: string, newPosition: XYPosition) => {
-        changeElementsInternal((els) => {
-            const node = utils.nodeById(els, nodeId);
-            if (node) {
-                return addAndExecuteRuleModelChangeInternal(
-                    RuleModelChangesFactory.changeNodePosition(nodeId, node.position, newPosition),
-                    els,
-                );
-            } else {
-                return els;
+    const moveNodePositions = (positions: ReadonlyMap<string, XYPosition>) => {
+        changeElementsInternal((elements) => {
+            const operations: ChangeNodePosition[] = [];
+            for (const [nodeId, position] of positions) {
+                const node = utils.nodeById(elements, nodeId);
+                if (node && (node.position.x !== position.x || node.position.y !== position.y)) {
+                    operations.push({ type: "Change node position", nodeId, from: node.position, to: position });
+                }
             }
-        });
-    };
-
-    /** Moves multiple node sby a given offset. */
-    const moveNodes = (nodeIds: string[], offset: XYPosition) => {
-        changeElementsInternal((els) => {
-            const nodes = utils.nodesById(els, nodeIds);
-            if (nodes.length > 0) {
-                const changes: ChangeNodePosition[] = nodes.map((node) => {
-                    return {
-                        type: "Change node position",
-                        nodeId: node.id,
-                        from: node.position,
-                        to: { x: node.position.x + offset.x, y: node.position.y + offset.y },
-                    };
-                });
-                return addAndExecuteRuleModelChangeInternal({ operations: changes }, els);
-            } else {
-                return els;
+            if (!operations.length || isReadOnly()) {
+                return elements;
             }
+            startChangeTransaction();
+            return addAndExecuteRuleModelChangeInternal({ operations }, elements);
         });
     };
 
     /**
      * centers a rule node in canvas
      */
-    const centerNodeInCanvas = (node: RuleEditorNode) => {
-        const instanceState = reactFlowInstance?.toObject();
-        const x = node.position.x + 100;
-        const y = node.position.y + 50;
-        setCenter(x, y, instanceState?.zoom ?? 1);
+    const centerNodeInCanvas = (node: RuleEditorNode, zoom?: number) => {
+        if (!reactFlowInstance) {
+            return;
+        }
+        const measured = reactFlowInstance.getNode(node.id)?.measured;
+        const width = measured?.width ?? node.data.nodeDimensions?.width ?? 0;
+        const height = measured?.height ?? node.data.nodeDimensions?.height ?? 0;
+        return reactFlowInstance.setCenter(node.position.x + width / 2, node.position.y + height / 2, {
+            zoom: zoom ?? reactFlowInstance.getZoom(),
+        });
     };
 
     /** Center the node by ID. */
@@ -2032,19 +2097,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         );
     };
 
-    const fixNodeInputs = () => {
-        changeElementsInternal((els) => {
-            return els;
-        }, true);
-    };
-
-    /** Layout the rule nodes, since this must be async it cannot return the new elements directly in the setElements function. */
-    const autoLayoutInternal = async (
-        elements: Elements,
-        addChangeHistory: boolean,
-        startTransaction: boolean,
-    ): Promise<Elements> => {
-        const newLayout = utils.autoLayout(elements, zoom, canvasId);
+    const autoLayoutInternal = (addChangeHistory: boolean, startTransaction: boolean): void => {
+        const elements = current.elements;
+        const newLayout = utils.autoLayout(elements, reactFlowInstance?.getZoom() ?? 1, canvasId);
         const changeNodePositionOperations: ChangeNodePosition[] = [];
         utils.elementNodes(elements).forEach((node) => {
             const newPosition = newLayout.get(node.id);
@@ -2057,23 +2112,18 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 });
             }
         });
-        return new Promise<Elements>((resolve) => {
-            if (changeNodePositionOperations.length > 0) {
-                if (startTransaction) {
-                    startChangeTransaction();
-                }
-                const changeNodePositions = { operations: changeNodePositionOperations };
-                changeElementsInternal((elems) => {
-                    const newElements = addChangeHistory
-                        ? addAndExecuteRuleModelChangeInternal(changeNodePositions, elements)
-                        : executeRuleModelChangeInternal(changeNodePositions, elements, false, true);
-                    resolve(newElements);
-                    return newElements;
-                });
-            } else {
-                resolve(elements);
-            }
-        });
+        if (!changeNodePositionOperations.length) {
+            return;
+        }
+        if (startTransaction) {
+            startChangeTransaction();
+        }
+        const changes = { operations: changeNodePositionOperations };
+        changeElementsInternal((elements) =>
+            addChangeHistory
+                ? addAndExecuteRuleModelChangeInternal(changes, elements)
+                : executeRuleModelChangeInternal(changes, elements, false, true),
+        );
     };
 
     const operatorNodeOperationsInternal: IOperatorNodeOperations = {
@@ -2125,7 +2175,6 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         t,
         currentValue: currentParameterValue,
         initParameters: initNodeParametersInternal,
-        isValidConnection,
         nodePluginId,
         ruleEvaluationContext,
         updateNodeParameters: changeNodeParametersSingleTransaction,
@@ -2138,14 +2187,14 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     /** Auto-layout the rule nodes.
      */
     const autoLayout = (startTransaction: boolean = true) => {
-        autoLayoutInternal(current.elements, true, startTransaction);
+        autoLayoutInternal(true, startTransaction);
     };
 
     React.useEffect(() => {
         const evaluationRootNodeId = ruleEvaluationContext.evaluationRootNode();
         changeElementsInternal((elements) =>
             elements.map((element) =>
-                element.id === evaluationRootNodeId
+                utils.isNode(element) && element.id === evaluationRootNodeId
                     ? {
                           ...element,
                           data: { ...element.data, animated: ruleEvaluationContext.evaluationRunning },
@@ -2177,12 +2226,16 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             }
         });
 
-        return nodes.map((node) => {
+        return nodes.flatMap((node) => {
+            const originalNode = node.data.businessData.originalRuleOperatorNode;
+            if (!originalNode) {
+                return [];
+            }
             const inputHandleIds = utils.inputHandles(node).map((h) => h.id!!);
             const inputEdges = nodeInputEdges.get(node.id) ?? [];
             const inputEdgeMap = new Map(inputEdges.map((e) => [e.targetHandle, e.source]));
             const inputs = inputHandleIds.map((handleId) => inputEdgeMap.get(handleId));
-            const portSpec = node.data.businessData.originalRuleOperatorNode.portSpecification;
+            const portSpec = originalNode.portSpecification;
             // Remove undefined input ports above last defined input if spec allows it
             if (isDynamicPortSpecification(portSpec)) {
                 while (
@@ -2192,32 +2245,36 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                     inputs.pop();
                 }
             }
-            const originalNode = node.data?.businessData.originalRuleOperatorNode!!;
             const parameterDiff = nodeParameters.get(node.id);
-            return {
-                inputs,
-                label: originalNode.label,
-                nodeId: node.id,
-                parameters: parameterDiff
-                    ? Object.fromEntries(
-                          Object.entries(originalNode.parameters).map(([parameterId, parameterValue]) => {
-                              const value =
-                                  parameterDiff && parameterDiff.has(parameterId)
-                                      ? parameterDiff.get(parameterId)
-                                      : parameterValue;
-                              return [parameterId, typeof value === "string" ? value : value ? value.value : undefined];
-                          }),
-                      )
-                    : originalNode.parameters,
-                pluginId: originalNode.pluginId,
-                pluginType: originalNode.pluginType,
-                portSpecification: originalNode.portSpecification,
-                position: node.position,
-                dimension: node.data.nodeDimensions,
-                description: originalNode.description,
-                tags: originalNode.tags,
-                inputsCanBeSwitched: originalNode.inputsCanBeSwitched,
-            };
+            return [
+                {
+                    inputs,
+                    label: originalNode.label,
+                    nodeId: node.id,
+                    parameters: parameterDiff
+                        ? Object.fromEntries(
+                              Object.entries(originalNode.parameters).map(([parameterId, parameterValue]) => {
+                                  const value =
+                                      parameterDiff && parameterDiff.has(parameterId)
+                                          ? parameterDiff.get(parameterId)
+                                          : parameterValue;
+                                  return [
+                                      parameterId,
+                                      typeof value === "string" ? value : value ? value.value : undefined,
+                                  ];
+                              }),
+                          )
+                        : originalNode.parameters,
+                    pluginId: originalNode.pluginId,
+                    pluginType: originalNode.pluginType,
+                    portSpecification: originalNode.portSpecification,
+                    position: node.position,
+                    dimension: node.data.nodeDimensions,
+                    description: originalNode.description,
+                    tags: originalNode.tags,
+                    inputsCanBeSwitched: originalNode.inputsCanBeSwitched,
+                },
+            ];
         });
     };
 
@@ -2240,6 +2297,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                     return acc;
                 }
                 const currentRuleNode = currentCanvasNode.data.businessData.originalRuleOperatorNode;
+                if (!currentRuleNode) {
+                    return acc;
+                }
                 acc.push({
                     type: "Change node metadata" as const,
                     nodeId,
@@ -2259,14 +2319,13 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         });
     };
 
-    const centerAndFitView = () => {
-        reactFlowInstance?.fitView({ maxZoom: 1 });
-        ruleEditorContext.initialFitToViewZoomLevel &&
-            reactFlowInstance?.zoomTo(ruleEditorContext.initialFitToViewZoomLevel);
-    };
-
     /** Save the current rule. */
     const saveRule = async () => {
+        if (isReadOnly() || pendingOperatorInsertions.current > 0) {
+            return false;
+        }
+        const submittedNodes = ruleOperatorNodes();
+        const externalSavedState = ruleEditorContext.captureExternalSavedState?.();
         setSaveWarningMessages([]);
         const stickyNodes = current.elements.reduce((stickyNodes, elem) => {
             if (utils.isNode(elem) && elem.type === LINKING_NODE_TYPES.stickynote) {
@@ -2276,29 +2335,37 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             return stickyNodes;
         }, [] as StickyNote[]);
 
-        const saveResult = await ruleEditorContext.saveRule(ruleOperatorNodes(), stickyNodes);
-        setSaveWarningMessages(saveResult.warningMessages ?? []);
-        if (saveResult.success) {
-            markSavedState(ruleOperatorNodes(), stickyNodes);
-            updateCanUndo();
-            setSavedOnce(true);
-        }
-        if ((saveResult.nodeErrors ?? []).length > 0) {
-            const firstNodeError = saveResult.nodeErrors!![0];
-            const node = utils.nodeById(elements, firstNodeError.nodeId);
-            if (node) {
-                centerNodeInCanvas(node);
-                highlightNodes(
-                    saveResult.nodeErrors!!.map((err) => err.nodeId),
-                    { intent: "danger" },
-                    true,
-                );
+        savePending.current = true;
+        editGeneration.current += 1;
+        setSaving(true);
+        try {
+            const saveResult = await ruleEditorContext.saveRule(submittedNodes, stickyNodes);
+            setSaveWarningMessages(saveResult.warningMessages ?? []);
+            if (saveResult.success) {
+                markSavedState(submittedNodes, stickyNodes, externalSavedState);
+                updateCanUndo();
+                setSavedOnce(true);
             }
-        } else {
-            clearHighlighting();
+            if ((saveResult.nodeErrors ?? []).length > 0) {
+                const firstNodeError = saveResult.nodeErrors!![0];
+                const node = utils.nodeById(current.elements, firstNodeError.nodeId);
+                if (node) {
+                    centerNodeInCanvas(node);
+                    highlightNodes(
+                        saveResult.nodeErrors!!.map((err) => err.nodeId),
+                        { intent: "danger" },
+                        true,
+                    );
+                }
+            } else {
+                clearHighlighting();
+            }
+            ruleEvaluationContext.clearRuleValidationError();
+            return saveResult.success;
+        } finally {
+            savePending.current = false;
+            setSaving(false);
         }
-        ruleEvaluationContext.clearRuleValidationError();
-        return saveResult.success;
     };
 
     const initModelFrom = async (
@@ -2308,6 +2375,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         resetHistory: boolean = true,
     ) => {
         setInitializing(true);
+        const generation = invalidatePendingEdits();
         const handleDeleteNode = (nodeId: string) => {
             startChangeTransaction();
             deleteNode(nodeId);
@@ -2358,12 +2426,15 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             return createStickyNodeInternal(color, content, { x, y }, { width, height }, id);
         });
 
-        let elems: Elements = [...nodes, ...edges, ...stickyNodeElements];
-        if (needsLayout) {
-            elems = await autoLayoutInternal(elems, false, false);
-        }
-        setElements(elems);
-        setInitializationGeneration((generation) => generation + 1);
+        pendingViewportSetup.current = {
+            generation,
+            needsLayout,
+            highlightId: ruleEditorContext.initialHighlighting?.nodeIds[0],
+        };
+        updateElements([...nodes, ...edges, ...stickyNodeElements]);
+        updateSelectedElements([]);
+        setNotification(undefined);
+        setInitializationGeneration(generation);
         utils.initNodeBaseIds([...nodes, ...stickyNodeElements]);
         if (resetHistory) {
             ruleUndoStack.splice(0);
@@ -2371,7 +2442,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             updateCanUndo();
             updateCanRedo();
             if (markAsSaved) {
-                markSavedState(operatorsNodes, stickyNotes);
+                markSavedState(operatorsNodes, stickyNotes, ruleEditorContext.captureExternalSavedState?.());
             } else {
                 setSavedStatePosition(undefined);
             }
@@ -2381,7 +2452,6 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             let closeFn = () => {};
             if (h.nodeIds.length) {
                 highlightNodes(h.nodeIds, { intent: "info" }, false);
-                centerNode(h.nodeIds[0]);
                 closeFn = () => clearHighlighting(h.nodeIds);
             }
             setNotification(
@@ -2396,14 +2466,6 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 </Notification>,
             );
         }
-
-        // Center and then zoom not too far out
-        setTimeout(async () => {
-            if (needsLayout) {
-                await autoLayoutInternal(elems, false, false);
-            }
-            setInitializing(false);
-        }, 1);
     };
 
     const initModel = async () => {
@@ -2415,7 +2477,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     };
 
     const resetToSavedState = (): boolean => {
-        if (!savedRuleState.current) {
+        if (isReadOnly() || !savedRuleState.current) {
             return false;
         }
         const keepHistory = moveHistoryQueuesToSavedState();
@@ -2436,19 +2498,78 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     };
 
     React.useEffect(() => {
-        if (!initializing) {
-            centerAndFitView();
+        const setup = pendingViewportSetup.current;
+        if (
+            !setup ||
+            setup.generation !== initializationGeneration ||
+            setup.started ||
+            !reactFlowInstance ||
+            (nodes.length > 0 && !nodesInitialized)
+        ) {
+            return;
         }
-    }, [initializing]);
+        if (!nodes.length) {
+            pendingViewportSetup.current = undefined;
+            setInitializing(false);
+            return;
+        }
+        setup.started = true;
+        const initializeViewport = async () => {
+            try {
+                if (setup.needsLayout) {
+                    autoLayoutInternal(false, false);
+                }
+                await reactFlowInstance.fitView({ maxZoom: 1 });
+                if (pendingViewportSetup.current !== setup) {
+                    return;
+                }
+                const initialZoom = ruleEditorContext.initialFitToViewZoomLevel;
+                if (initialZoom) {
+                    await reactFlowInstance.zoomTo(initialZoom);
+                }
+                if (pendingViewportSetup.current === setup && setup.highlightId) {
+                    const highlightedNode = utils.nodeById(current.elements, setup.highlightId);
+                    if (highlightedNode) {
+                        await centerNodeInCanvas(highlightedNode, initialZoom);
+                    }
+                }
+            } catch (error) {
+                if (pendingViewportSetup.current === setup) {
+                    registerError(
+                        "RuleEditorModel.initializeViewport",
+                        "Could not initialize the rule viewport",
+                        error,
+                        {
+                            errorNotificationInstanceId: RULE_EDITOR_NOTIFICATION_INSTANCE,
+                        },
+                    );
+                }
+            } finally {
+                if (pendingViewportSetup.current === setup) {
+                    pendingViewportSetup.current = undefined;
+                    setInitializing(false);
+                }
+            }
+        };
+        void initializeViewport();
+    }, [initializationGeneration, nodesInitialized, reactFlowInstance]);
 
     return (
         <RuleEditorModelContext.Provider
             value={{
                 elements,
+                nodes,
+                edges,
+                selectedElements,
+                applySelectionChanges,
                 initializationGeneration,
-                isReadOnly: () => readOnlyState.enabled,
+                isReadOnly,
                 readOnly,
+                initializing,
+                saving,
+                operatorInsertionPending,
                 setIsReadOnly: ruleEditorContext.readOnlyMode ? undefined : setIsReadOnly,
+                reactFlowInstance,
                 setReactFlowInstance,
                 saveRule,
                 saveWarningMessages,
@@ -2469,17 +2590,15 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                     addNodeByPlugin,
                     deleteNode,
                     deleteNodes,
+                    deleteSelection,
                     copyAndPasteNodes,
-                    moveNode,
+                    moveNodePositions,
                     changeNodeParameter,
                     addEdge,
-                    deleteEdge,
+                    reconnectEdge,
                     autoLayout,
                     changeSize,
                     changeStickyNodeProperties: changeStickyNodeProps,
-                    deleteEdges,
-                    moveNodes,
-                    fixNodeInputs,
                     copyNodes,
                 },
                 unsavedChanges,
@@ -2491,7 +2610,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 notification,
             }}
         >
-            <InteractionGate showSpinner={initializing} useParentPositioning>
+            <InteractionGate inert={saving || initializing} showSpinner={initializing} useParentPositioning>
                 {children}
             </InteractionGate>
         </RuleEditorModelContext.Provider>

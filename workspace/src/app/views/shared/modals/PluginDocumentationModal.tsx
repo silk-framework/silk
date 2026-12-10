@@ -21,7 +21,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { PluginDocumentation } from "./PluginDocumentation";
 import { IPluginOverview } from "@ducks/common/typings";
-import { RuleEditorUiContext } from "../RuleEditor/contexts/RuleEditorUiContext";
+import { RuleEditorModelContext } from "../RuleEditor/contexts/RuleEditorModelContext";
 import { RuleEditorBaseModal } from "../RuleEditor/view/components/RuleEditorBaseModal";
 
 interface PluginDocumentationModalProps {
@@ -62,7 +62,7 @@ export const PluginDocumentationModal = ({
     onSwitchToRelatedPlugin,
     size = "large",
 }: PluginDocumentationModalProps) => {
-    const ruleEditorUiContext = React.useContext(RuleEditorUiContext);
+    const { reactFlowInstance } = React.useContext(RuleEditorModelContext);
     const [initialized, setInitialized] = React.useState(false);
     const [shrinkRelatedPlugins, setShrinkRelatedPlugins] = React.useState<string | null>(
         localStorage.getItem("shrinkRelatedPlugins"),
@@ -120,11 +120,7 @@ export const PluginDocumentationModal = ({
         }
     }, [documentationToShow, initialized]);
 
-    // decide component usage on context
-    let DialogComponent = SimpleDialog;
-    if (ruleEditorUiContext.reactFlowInstance) {
-        DialogComponent = RuleEditorBaseModal;
-    }
+    const DialogComponent = reactFlowInstance ? RuleEditorBaseModal : SimpleDialog;
 
     return (
         <DialogComponent

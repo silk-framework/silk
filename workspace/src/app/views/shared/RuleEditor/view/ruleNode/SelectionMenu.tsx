@@ -1,5 +1,5 @@
 import React from "react";
-import { XYPosition } from "react-flow-renderer/dist/types";
+import { XYPosition } from "@xyflow/react";
 import { ContextMenu, MenuItem, MenuDivider } from "@eccenca/gui-elements";
 import { useTranslation } from "react-i18next";
 
