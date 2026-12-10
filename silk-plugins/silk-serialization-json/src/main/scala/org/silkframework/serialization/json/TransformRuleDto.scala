@@ -50,13 +50,14 @@ object TransformRuleDto extends JsonCompanion[TransformRule, TransformRuleDto] {
   final val SOURCE_PATH = "sourcePath"
   final val RULES = "rules"
 
-  private[json] final val ROOT = "root"
-  private[json] final val OBJECT = "object"
-  private[json] final val DIRECT = "direct"
-  private[json] final val COMPLEX = "complex"
-  private[json] final val TYPE_RULE = "type"
-  private[json] final val PATTERN_URI = "uri"
-  private[json] final val COMPLEX_URI = "complexUri"
+  // The values of the 'type' attribute
+  final val ROOT = "root"
+  final val OBJECT = "object"
+  final val DIRECT = "direct"
+  final val COMPLEX = "complex"
+  final val TYPE_RULE = "type"
+  final val PATTERN_URI = "uri"
+  final val COMPLEX_URI = "complexUri"
 
   private val ruleTypes = Seq(ROOT, TYPE_RULE, PATTERN_URI, COMPLEX_URI, DIRECT, OBJECT, COMPLEX)
 
