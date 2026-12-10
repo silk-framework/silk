@@ -153,6 +153,7 @@ object LinkingSerializers {
     final val UNLABELED = "unlabeled"
 
     override def read(value: JsValue)(implicit readContext: ReadContext): ReferenceLinks = {
+      requireKnownAttributes(value, Set(POSITIVE, NEGATIVE, UNLABELED), "reference links")
       ReferenceLinks(
         positive = mustBeJsArray(mustBeDefined(value, POSITIVE))(_.value.map(LinkJsonFormat.read)).toSet,
         negative = mustBeJsArray(mustBeDefined(value, NEGATIVE))(_.value.map(LinkJsonFormat.read)).toSet,

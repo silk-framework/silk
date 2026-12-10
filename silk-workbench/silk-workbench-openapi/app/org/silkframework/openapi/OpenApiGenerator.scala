@@ -4,6 +4,7 @@ import config.WorkbenchConfig
 import io.aurora.utils.play.swagger.SwaggerPlugin
 import io.swagger.v3.core.converter.ModelConverters
 import io.swagger.v3.core.util.{Json, Yaml}
+import io.swagger.v3.oas.models.media.{Schema, StringSchema}
 import io.swagger.v3.oas.models.servers.Server
 import io.swagger.v3.oas.models.tags.Tag
 import io.swagger.v3.oas.models.{OpenAPI, PathItem, Paths}
@@ -41,6 +42,7 @@ object OpenApiGenerator {
     val openApi = swaggerPlugin.apiListingCache.listing(WorkbenchConfig.canonicalPublicHost)
     updateMetadata(openApi)
     updateDescription(openApi)
+    addDiscriminatorProperties(openApi)
     sortTags(openApi)
     sortPaths(openApi)
     openApi
@@ -67,6 +69,28 @@ object OpenApiGenerator {
       openApi.getInfo.setDescription(source.mkString)
     } finally {
       source.close()
+    }
+  }
+
+  /**
+    * Declares the discriminator property in each schema that a discriminator maps to, e.g., the 'type' of a mapping rule.
+    * The classes do not have it as a field, so their schemas would lack it.
+    */
+  private[openapi] def addDiscriminatorProperties(openApi: OpenAPI): Unit = {
+    val schemas = Option(openApi.getComponents).flatMap(components => Option(components.getSchemas)).map(_.asScala).getOrElse(Map.empty[String, Schema[_]])
+    for {
+      schema <- schemas.values.toSeq
+      discriminator <- Option(schema.getDiscriminator)
+      (value, reference) <- Option(discriminator.getMapping).toSeq.flatMap(_.asScala)
+      mappedSchema <- schemas.get(reference.split('/').last)
+      propertyName = discriminator.getPropertyName
+      if !Option(mappedSchema.getProperties).exists(_.containsKey(propertyName))
+    } {
+      val properties = new util.LinkedHashMap[String, Schema[_]]()
+      properties.put(propertyName, new StringSchema().addEnumItem(value))
+      Option(mappedSchema.getProperties).foreach(properties.putAll)
+      mappedSchema.setProperties(properties)
+      mappedSchema.addRequiredItem(propertyName)
     }
   }
 

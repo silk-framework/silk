@@ -71,8 +71,9 @@ export interface RuleLayout {
         [nodeId: string]: {
             x: number;
             y: number;
-            width: number | null;
-            height: number | null;
+            /** Only set if the user has resized the node. */
+            width?: number | null;
+            height?: number | null;
         };
     };
 }

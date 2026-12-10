@@ -41,7 +41,6 @@ object TransformTaskApiDoc {
               "isBackwardProperty": false
             },
             "rules" : {
-              "uriRule" : null,
               "typeRules" : [ ],
               "propertyRules" : [ ]
             }
@@ -85,7 +84,6 @@ object TransformTaskApiDoc {
           "isBackwardProperty": false
         },
         "rules" : {
-          "uriRule" : null,
           "typeRules" : [ ],
           "propertyRules" : [ ]
         }

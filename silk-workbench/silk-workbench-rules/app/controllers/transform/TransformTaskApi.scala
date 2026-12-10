@@ -27,7 +27,7 @@ import org.silkframework.runtime.plugin.{PluginContext, TaskResolver}
 import org.silkframework.runtime.resource.ResourceManager
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext}
 import org.silkframework.runtime.validation.{BadUserInputException, NotFoundException, RequestException, ValidationError, ValidationException}
-import org.silkframework.serialization.json.JsonParseException
+import org.silkframework.serialization.json.{JsonParseException, RootRuleDto, TransformRuleDto, TransformRulePatch}
 import org.silkframework.serialization.json.JsonSerializers._
 import org.silkframework.util.{Identifier, IdentifierGenerator, Uri}
 import org.silkframework.workbench.utils.{ErrorResult, UnsupportedMediaTypeException}
@@ -208,6 +208,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
         content = Array(
           new Content(
             mediaType = "application/json",
+            schema = new Schema(implementation = classOf[RootRuleDto]),
             examples = Array(new ExampleObject(TransformTaskApiDoc.transformRulesJsonExample))
           ),
           new Content(
@@ -345,7 +346,9 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
   @RequestBody(
     content = Array(
       new Content(
-        mediaType = "application/json"
+        mediaType = "application/json",
+        schema = new Schema(implementation = classOf[RootRuleDto]),
+        examples = Array(new ExampleObject(TransformTaskApiDoc.transformRulesJsonExample))
       ),
       new Content(
         mediaType = "application/xml"
@@ -398,6 +401,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
         content = Array(
           new Content(
             mediaType = "application/json",
+            schema = new Schema(implementation = classOf[TransformRuleDto]),
             examples = Array(new ExampleObject(TransformTaskApiDoc.transformRuleJsonExample))
           ),
           new Content(
@@ -437,7 +441,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
               ruleId: String,
               @Parameter(
                 name = "convertToComplex",
-                description = "If set to true then value transform rules will always be converted to complex rules.",
+                description = "If set to true then value transform rules will always be converted to complex rules. A URI rule is returned as 'complexUri'.",
                 required = false,
                 in = ParameterIn.QUERY,
                 schema = new Schema(implementation = classOf[Boolean]))
@@ -448,7 +452,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
         if (convertToComplex.getOrElse(false)) {
           rule.operator match {
             case valueRule: ValueTransformRule =>
-              serializeCompileTime(valueRule.asComplexMapping, Some(project))
+              serializeCompileTime[TransformRule](valueRule.asComplexMapping, Some(project))
             case operator: Operator =>
               serializeCompileTime(operator.asInstanceOf[TransformRule], Some(project))
           }
@@ -460,7 +464,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
 
   @Operation(
     summary = "Update mapping rule",
-    description = "Updates a rule or parts of a rule. The XML and JSON format is the same as returned by the corresponding GET endpoint. For json payloads, the caller may send a fragment that only specifies the parts of the rule that should be updated. The parts that are not sent in the request will remain unchanged.",
+    description = "Updates a rule or parts of a rule. The XML and JSON format is the same as returned by the corresponding GET endpoint. For json payloads, the caller may send a fragment that only specifies the parts of the rule that should be updated. The parts that are not sent in the request will remain unchanged, a null removes an attribute. The operator, the valueType, the layout and the uiAnnotations are replaced as a whole.",
     responses = Array(
       new ApiResponse(
         responseCode = "200",
@@ -468,7 +472,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
         content = Array(
           new Content(
             mediaType = "application/json",
-            schema = new Schema(`type` = "object"),
+            schema = new Schema(implementation = classOf[TransformRuleDto]),
             examples = Array(new ExampleObject(TransformTaskApiDoc.updateRuleResponseExample))
           ))
       ),
@@ -486,7 +490,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
     content = Array(
       new Content(
         mediaType = "application/json",
-        schema = new Schema(`type` = "object"),
+        schema = new Schema(`type` = "object", description = "Any subset of the attributes of the mapping rule. No attribute is required."),
         examples = Array(new ExampleObject(TransformTaskApiDoc.updateRuleRequestExample))
       )
     )
@@ -594,7 +598,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
         content = Array(
           new Content(
             mediaType = "application/json",
-            schema = new Schema(`type` = "object"),
+            schema = new Schema(implementation = classOf[TransformRuleDto]),
             examples = Array(new ExampleObject(TransformTaskApiDoc.appendRuleResponseExample))
           ))
       ),
@@ -612,7 +616,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
     content = Array(
       new Content(
         mediaType = "application/json",
-        schema = new Schema(`type` = "object"),
+        schema = new Schema(implementation = classOf[TransformRuleDto]),
         examples = Array(new ExampleObject(TransformTaskApiDoc.appendRuleRequestExample))
       )
     )
@@ -755,7 +759,13 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
     description = "Copy a rule from the source transformation task specified by the query parameters and inserts it into the given target transform task specified by the path parameters.",
     responses = Array(
       new ApiResponse(
-        responseCode = "200"
+        responseCode = "200",
+        description = "The copied rule, with its new identifiers.",
+        content = Array(
+          new Content(
+            mediaType = "application/json",
+            schema = new Schema(implementation = classOf[TransformRuleDto])
+          ))
       ),
       new ApiResponse(
         responseCode = "404",
@@ -946,7 +956,7 @@ class TransformTaskApi @Inject() () extends InjectedController with UserContextA
     request.body.asJson match {
       case Some(requestJson) =>
         val ruleJson = toJson(rule.operator.asInstanceOf[TransformRule]).as[JsObject]
-        val updatedJson = ruleJson.deepMerge(requestJson.as[JsObject])
+        val updatedJson = TransformRulePatch(ruleJson, requestJson.as[JsObject])
         request.map(_ => AnyContentAsJson(updatedJson))
       case None => request
     }

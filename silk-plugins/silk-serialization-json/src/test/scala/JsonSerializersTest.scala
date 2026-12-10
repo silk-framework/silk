@@ -4,7 +4,7 @@ import org.scalatest.matchers.should.Matchers
 import org.silkframework.config.{PlainTask, Task, TaskSpec}
 import org.silkframework.dataset._
 import org.silkframework.entity.ValueType
-import org.silkframework.rule.input.TransformInput
+import org.silkframework.rule.input.{Input, RuleBlockInput, TransformInput}
 import org.silkframework.rule.plugins.transformer.value.ConstantTransformer
 import org.silkframework.rule.vocab._
 import org.silkframework.rule._
@@ -12,7 +12,7 @@ import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.plugin.{ClassPluginDescription, PluginRegistry}
 import org.silkframework.runtime.serialization._
 import org.silkframework.runtime.templating.{SimpleSubstitutionTemplateEngine, TemplateVariable, TemplateVariables, VariableScope}
-import org.silkframework.runtime.validation.{TaskValidationException, ValidationException}
+import org.silkframework.runtime.validation.{BadUserInputException, ValidationError, ValidationException}
 import org.silkframework.util.ConfigTestTrait
 import org.silkframework.execution.report.{EntitySample, SampleEntities, SampleEntitiesSchema}
 import org.silkframework.rule.execution.TransformReport
@@ -21,7 +21,8 @@ import org.silkframework.serialization.json.ExecutionReportSerializers.{Executio
 import org.silkframework.serialization.json.ReportDetail
 import org.silkframework.serialization.json.JsonSerializers._
 import org.silkframework.serialization.json.WorkflowSerializers._
-import org.silkframework.serialization.json.{InputJsonSerializer, JsonFormat, JsonParseException, JsonSerialization}
+import org.silkframework.serialization.json.InputJsonSerializer.InputJsonFormat
+import org.silkframework.serialization.json.{InputJsonSerializer, JsonFormat, JsonSerialization}
 import org.silkframework.util.Identifier
 import org.silkframework.workspace.activity.transform.VocabularyCacheValue
 import org.silkframework.serialization.json.WorkflowSerializers._
@@ -31,7 +32,7 @@ import org.silkframework.workspace.activity.workflow.WorkflowTest.{DS_A1, OUTPUT
 import org.silkframework.workspace.activity.workflow.WorkflowTest.{DS_A1, OUTPUT, testWorkflow}
 import org.silkframework.workspace.activity.workflow.{WorkflowExecutionReport, WorkflowTest}
 import org.silkframework.workspace.annotation.{StickyNote, UiAnnotations}
-import play.api.libs.json.{JsArray, JsObject, JsValue, Json}
+import play.api.libs.json.{JsArray, JsNull, JsObject, JsString, JsValue, Json}
 
 import scala.reflect.ClassTag
 
@@ -130,10 +131,6 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     "#fff",
     NodePosition(3, 6, 20, 24)
   )
-
-  "StickyNote" should "serialize to and from JSON" in {
-    testSerialization(stickyNote)
-  }
 
   "UiAnnotations" should "serialize to and from JSON" in {
     testSerialization(UiAnnotations(Seq(stickyNote, stickyNote.copy(id = "other Id"))))
@@ -430,87 +427,29 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     testSerialization(ruleBlockSpec)
   }
 
-  it should "reject rule block ports without displayOrder in JSON" in {
-    val json =
-      Json.obj(
-        TASKTYPE -> TASK_TYPE_RULE_BLOCK,
-        PARAMETERS -> Json.obj(
-          "ruleBlockModel" -> Json.obj(
-            "ports" -> Json.arr(
-              Json.obj(
-                ID -> "missingOrderPort",
-                "label" -> "Missing order"
-              )
-            )
-          )
-        )
-      )
-
-    val ex = the[TaskValidationException] thrownBy {
-      JsonSerialization.fromJson[RuleBlockSpec](json)
+  it should "name the port and the attribute that a rule block port is missing" in {
+    def errorOf(ports: JsObject*): String = {
+      val json = Json.obj(TASKTYPE -> TASK_TYPE_RULE_BLOCK, PARAMETERS -> Json.obj("ruleBlockModel" -> Json.obj("ports" -> ports)))
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[RuleBlockSpec](json)).getMessage
     }
-    ex.getMessage should include("missing required field 'displayOrder'")
-    ex.getMessage should include("missingOrderPort")
-  }
-
-  it should "reject rule block ports without label in JSON" in {
-    val json =
-      Json.obj(
-        TASKTYPE -> TASK_TYPE_RULE_BLOCK,
-        PARAMETERS -> Json.obj(
-          "ruleBlockModel" -> Json.obj(
-            "ports" -> Json.arr(
-              Json.obj(
-                ID -> "missingLabelPort",
-                "displayOrder" -> 1
-              )
-            )
-          )
-        )
-      )
-
-    val ex = the[TaskValidationException] thrownBy {
-      JsonSerialization.fromJson[RuleBlockSpec](json)
-    }
-    ex.getMessage should include("missing required field 'label'")
-    ex.getMessage should include("missingLabelPort")
-  }
-
-  // Fixing one missing field per round trip is what makes authoring a rule block expensive.
-  it should "report every missing port field of a rule block at once" in {
-    val json =
-      Json.obj(
-        TASKTYPE -> TASK_TYPE_RULE_BLOCK,
-        PARAMETERS -> Json.obj(
-          "ruleBlockModel" -> Json.obj(
-            "ports" -> Json.arr(
-              Json.obj(ID -> "barePort"),
-              Json.obj(ID -> "missingLabelPort", "displayOrder" -> 2)
-            )
-          )
-        )
-      )
-
-    val ex = the[TaskValidationException] thrownBy {
-      JsonSerialization.fromJson[RuleBlockSpec](json)
-    }
-    // Both fields of the first port and the one of the second, in a single message.
-    ex.getMessage should include("missing required fields 'label', 'displayOrder'")
-    ex.getMessage should include("barePort")
-    ex.getMessage should include("missing required field 'label'")
-    ex.getMessage should include("missingLabelPort")
+    errorOf(Json.obj(ID -> "port", "label" -> "Port")) shouldBe "The rule block model JSON is invalid. At 'ports[0].displayOrder': attribute is missing"
+    errorOf(Json.obj(ID -> "port", "displayOrder" -> 1)) shouldBe "The rule block model JSON is invalid. At 'ports[0].label': attribute is missing"
+    errorOf(Json.obj(ID -> "port", "label" -> "", "displayOrder" -> 1)) should include ("At 'ports[0].label': must not be empty")
+    errorOf(Json.obj(ID -> "port", "label" -> "Port", "displayOrder" -> "1")) should include ("At 'ports[0].displayOrder': attribute must be a number")
+    // Fixing one missing attribute per round trip is what makes authoring a rule block expensive
+    val all = errorOf(Json.obj(ID -> "barePort"), Json.obj(ID -> "missingLabelPort", "displayOrder" -> 2))
+    all should include ("At 'ports[0].label': attribute is missing")
+    all should include ("At 'ports[0].displayOrder': attribute is missing")
+    all should include ("At 'ports[1].label': attribute is missing")
   }
 
   it should "reject an unknown input type by name instead of failing with a MatchError" in {
     implicit val readContext: ReadContext = ReadContext.empty
-    val ex = the[JsonParseException] thrownBy {
+    val ex = the[BadUserInputException] thrownBy {
       InputJsonSerializer.InputJsonFormat.read(Json.obj("type" -> "portInput", ID -> "in1"))
     }
-    ex.getMessage should include("portInput")
-    ex.getMessage should include("pathInput")
-    ex.getMessage should include("transformInput")
-    ex.getMessage should include("inputPortInput")
-    ex.getMessage should include("ruleBlockInput")
+    ex.getMessage shouldBe "The operator JSON is invalid. At 'type': unknown operator type 'portInput'. " +
+      "Expected one of: pathInput, transformInput, inputPortInput, ruleBlockInput"
   }
 
   it should "default the target valueType of an object mapping to a URI" in {
@@ -592,40 +531,319 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     derived.id.toString shouldBe "name1"
   }
 
-  it should "reject a target-less 'complex' property rule instead of reading it as the URI rule" in {
-    implicit val readContext: ReadContext = TestReadContext()
-    val complexWithoutTarget = Json.obj(TYPE -> "complex", ID -> "lowerName",
-      "operator" -> Json.obj(TYPE -> "transformInput", ID -> "lc", "function" -> "lowerCase", "parameters" -> Json.obj(),
-        "inputs" -> Json.arr(Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name"))))
+  private val lowerCaseOperator = Json.obj(TYPE -> "transformInput", ID -> "lc", "function" -> "lowerCase", "parameters" -> Json.obj(),
+    "inputs" -> Json.arr(Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name")))
 
-    // The lenient read stays: the workbench's rule editor submits URI rules in this form.
-    JsonSerialization.fromJson[TransformRule](complexWithoutTarget) shouldBe a[ComplexUriMapping]
-    val strict = the[ValidationException] thrownBy TransformRuleJsonFormat.readStrict(complexWithoutTarget)
-    strict.getMessage should include ("'lowerName' of type 'complex' has no mappingTarget")
-    strict.getMessage should include ("'complexUri'")
-    val nested = the[ValidationException] thrownBy JsonSerialization.fromJson[MappingRules](
+  private def directRuleJson(target: JsObject): JsObject = Json.obj(TYPE -> "direct", ID -> "name", "sourcePath" -> "name", "mappingTarget" -> target)
+
+  it should "reject a 'complex' rule without mappingTarget instead of reading it as the URI rule" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    val complexWithoutTarget = Json.obj(TYPE -> "complex", ID -> "lowerName", "operator" -> lowerCaseOperator)
+
+    val ex = the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](complexWithoutTarget)
+    ex.getMessage should include ("At 'mappingTarget': attribute is missing")
+    ex.getMessage should include ("'complexUri'")
+    // The path leads to the nested rule
+    val nested = the[BadUserInputException] thrownBy JsonSerialization.fromJson[MappingRules](
       Json.obj("propertyRules" -> Json.arr(complexWithoutTarget)))
-    nested.getMessage should include ("has no mappingTarget")
-    // Without a given id the message names no rule at all instead of the derived 'ValueMapping'.
-    val anonymous = the[ValidationException] thrownBy TransformRuleJsonFormat.readStrict(complexWithoutTarget - ID)
-    anonymous.getMessage should startWith ("Mapping rule of type 'complex'")
-    // A pattern-shaped operator would become a 'uri' rule; it is rejected the same way.
-    val pattern = complexWithoutTarget + ("operator" -> Json.obj(TYPE -> "transformInput", ID -> "c", "function" -> "concat", "parameters" -> Json.obj(),
-      "inputs" -> Json.arr(Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name"))))
-    JsonSerialization.fromJson[TransformRule](pattern) shouldBe a[PatternUriMapping]
-    a[ValidationException] should be thrownBy TransformRuleJsonFormat.readStrict(pattern)
+    nested.getMessage should include ("At 'propertyRules[0].mappingTarget'")
+    // An explicit null is no target either
+    a[BadUserInputException] should be thrownBy JsonSerialization.fromJson[TransformRule](complexWithoutTarget + ("mappingTarget" -> JsNull))
+    JsonSerialization.fromJson[TransformRule](complexWithoutTarget + (TYPE -> JsString("complexUri"))) shouldBe a[ComplexUriMapping]
   }
 
-  it should "name a missing operator and an unknown rule type instead of failing internally" in {
+  it should "write a complex rule without target as 'complexUri'" in {
+    val uriRule = PatternUriMapping("uri", "urn:person:{id}").asComplexMapping
+    val json = JsonSerialization.toJson[TransformRule](uriRule)
+    (json \ TYPE).as[String] shouldBe "complexUri"
+    JsonSerialization.fromJson[TransformRule](json)(TransformRuleJsonFormat, TestReadContext()) shouldBe a[ComplexUriMapping]
+  }
+
+  it should "name a missing operator and an unknown rule type with their JSON path" in {
     implicit val readContext: ReadContext = ReadContext.empty
     val target = Json.obj(URI -> "https://ex.org/name")
-    for (ruleType <- Seq("complex", "complexUri")) {
-      val ex = the[JsonParseException] thrownBy JsonSerialization.fromJson[TransformRule](Json.obj(TYPE -> ruleType, ID -> "r", "mappingTarget" -> target))
-      ex.getMessage should include ("'operator' not found")
+    for (rule <- Seq(Json.obj(TYPE -> "complex", ID -> "r", "mappingTarget" -> target), Json.obj(TYPE -> "complexUri", ID -> "r"))) {
+      val ex = the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](rule)
+      ex.getMessage should include ("At 'operator': attribute is missing")
     }
-    val unknown = the[JsonParseException] thrownBy JsonSerialization.fromJson[TransformRule](Json.obj(TYPE -> "Direct", ID -> "r"))
-    unknown.getMessage should include ("Unknown mapping rule type 'Direct'")
+    val unknown = the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](Json.obj(TYPE -> "Direct", ID -> "r"))
+    unknown.getMessage should include ("At 'type': unknown mapping rule type 'Direct'")
     unknown.getMessage should include ("direct")
+    // A rule that is read as a fixed type must not name another one
+    val wrongType = the[BadUserInputException] thrownBy JsonSerialization.fromJson[MappingRules](
+      Json.obj("typeRules" -> Json.arr(Json.obj(TYPE -> "direct", "typeUri" -> "urn:type:Person"))))
+    wrongType.getMessage should include ("At 'typeRules[0].type': must be 'type'")
+  }
+
+  it should "reject an unknown and the outdated auto-detect value type" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    for (nodeType <- Seq("TextValueType", ValueType.OUTDATED_AUTO_DETECT_ID)) {
+      val ex = the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](
+        directRuleJson(Json.obj(URI -> "urn:prop:name", "valueType" -> Json.obj("nodeType" -> nodeType))))
+      ex.getMessage should include (s"At 'mappingTarget.valueType.nodeType': unknown value type '$nodeType'")
+      ex.getMessage should include ("StringValueType")
+      ex.getMessage should not include s"${ValueType.OUTDATED_AUTO_DETECT_ID},"
+    }
+    val noLang = the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](
+      directRuleJson(Json.obj(URI -> "urn:prop:name", "valueType" -> Json.obj("nodeType" -> ValueType.LANGUAGE_VALUE_TYPE_ID))))
+    noLang.getMessage should include ("At 'mappingTarget.valueType.lang': attribute is missing")
+  }
+
+  it should "reject a language tag and a datatype URI of a value type that does not use them" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(valueType: JsObject): String = {
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](
+        directRuleJson(Json.obj(URI -> "urn:prop:name", "valueType" -> valueType)))).getMessage
+    }
+    errorOf(Json.obj("nodeType" -> "StringValueType", "lang" -> "de")) should include (
+      "At 'mappingTarget.valueType.lang': attribute is not used by value type 'StringValueType', only by 'LanguageValueType'")
+    errorOf(Json.obj("nodeType" -> ValueType.LANGUAGE_VALUE_TYPE_ID, "lang" -> "de", URI -> "urn:type:custom")) should include (
+      "At 'mappingTarget.valueType.uri': attribute is not used by value type 'LanguageValueType', only by 'CustomValueType'")
+    // A null is an absent value
+    JsonSerialization.fromJson[TransformRule](
+      directRuleJson(Json.obj(URI -> "urn:prop:name", "valueType" -> Json.obj("nodeType" -> "StringValueType", "lang" -> JsNull, URI -> JsNull))))
+  }
+
+  it should "reject a boolean that is sent as a string" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    val ex = the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](
+      directRuleJson(Json.obj(URI -> "urn:prop:name", "isAttribute" -> "true")))
+    ex.getMessage should include ("At 'mappingTarget.isAttribute': attribute must be a boolean")
+  }
+
+  it should "read the nulls that were written before absent values were omitted" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    val json = Json.obj(TYPE -> "object", ID -> "nested", "sourcePath" -> "nested", "mappingTarget" -> JsNull,
+      "rules" -> Json.obj("uriRule" -> JsNull, "typeRules" -> JsArray(), "propertyRules" -> JsArray()), "metadata" -> Json.obj())
+    val rule = JsonSerialization.fromJson[TransformRule](json).asInstanceOf[ObjectMapping]
+    rule.target shouldBe None
+    rule.rules.uriRule shouldBe None
+    val written = JsonSerialization.toJson[TransformRule](rule).as[JsObject]
+    written.keys should not contain "mappingTarget"
+    (written \ "rules").as[JsObject].keys should not contain "uriRule"
+  }
+
+  it should "ignore the read-only sourcePaths of a complex rule" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    val json = Json.obj(TYPE -> "complex", ID -> "lowerName", "operator" -> lowerCaseOperator, "sourcePaths" -> Json.arr("other"),
+      "mappingTarget" -> Json.obj(URI -> "urn:prop:name"))
+    val rule = JsonSerialization.fromJson[TransformRule](json)
+    (JsonSerialization.toJson[TransformRule](rule) \ "sourcePaths").as[Seq[String]] shouldBe Seq("name")
+  }
+
+  it should "reject unknown attributes and name them with the valid ones" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(json: JsObject): String = {
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](json)).getMessage
+    }
+    val target = Json.obj(URI -> "urn:prop:name")
+    errorOf(directRuleJson(target) + ("targetProperty" -> JsString("urn:prop:other"))) shouldBe
+      "The mapping rule JSON is invalid. unknown attribute(s): targetProperty. " +
+        "Valid attributes of type 'direct' are: id, inputId, mappingTarget, metadata, sourcePath, type."
+    // An attribute of another rule type
+    errorOf(complexRuleJson(lowerCaseOperator) + ("sourcePath" -> JsString("name"))) should include (
+      "unknown attribute(s): sourcePath. Valid attributes of type 'complex' are: id, layout, mappingTarget, metadata, operator, sourcePaths, type, uiAnnotations.")
+    errorOf(directRuleJson(target + ("propertyUri" -> JsString("urn:prop:other")))) should include (
+      "At 'mappingTarget': unknown attribute(s): propertyUri. Valid attributes are: isAttribute, isBackwardProperty, uri, valueType.")
+    errorOf(directRuleJson(target + ("valueType" -> Json.obj("nodeType" -> "StringValueType", "language" -> "en")))) should include (
+      "At 'mappingTarget.valueType': unknown attribute(s): language. Valid attributes are: lang, nodeType, uri.")
+    errorOf(directRuleJson(target) + ("metadata" -> Json.obj("label" -> "Name", "comment" -> "A name"))) should include (
+      "At 'metadata': unknown attribute(s): comment.")
+    val objectRule = Json.obj(TYPE -> "object", ID -> "nested", "sourcePath" -> "nested")
+    errorOf(objectRule + ("rules" -> Json.obj("valueRules" -> JsArray()))) should include (
+      "At 'rules': unknown attribute(s): valueRules. Valid attributes are: propertyRules, typeRules, uriRule.")
+    val child = directRuleJson(target) + ("targetProperty" -> JsString("urn:prop:other"))
+    errorOf(objectRule + ("rules" -> Json.obj("propertyRules" -> Json.arr(child)))) should include (
+      "At 'rules.propertyRules[0]': unknown attribute(s): targetProperty.")
+  }
+
+  private def complexRuleJson(operator: JsObject): JsObject = {
+    Json.obj(TYPE -> "complex", ID -> "rule", "operator" -> operator, "mappingTarget" -> Json.obj(URI -> "urn:prop:name"))
+  }
+
+  private def transformJson(function: String, fields: (String, Json.JsValueWrapper)*): JsObject = {
+    Json.obj(TYPE -> "transformInput", ID -> "transform", "function" -> function, "inputs" -> Json.arr(), "parameters" -> Json.obj()) ++ Json.obj(fields: _*)
+  }
+
+  "Operator tree JSON" should "name a structural error in a nested operator with its JSON path" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(operator: JsObject): String = {
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](complexRuleJson(operator))).getMessage
+    }
+    val pathWithoutPath = Json.obj(TYPE -> "pathInput", ID -> "p")
+    errorOf(transformJson("lowerCase", "inputs" -> Json.arr(pathWithoutPath))) should include ("At 'operator.inputs[0].path': attribute is missing")
+    errorOf(transformJson("lowerCase") - "parameters") should include ("At 'operator.parameters': attribute is missing")
+    errorOf(transformJson("lowerCase") - "inputs") should include ("At 'operator.inputs': attribute is missing")
+    errorOf(transformJson("lowerCase") - ID) should include ("At 'operator.id': attribute is missing")
+    errorOf(transformJson("lowerCase", "inputs" -> Json.arr(Json.obj(ID -> "p", "path" -> "name")))) should include ("At 'operator.inputs[0].type': attribute is missing")
+    val ruleBlock = Json.obj(TYPE -> "ruleBlockInput", ID -> "block", "ruleBlockId" -> "someBlock",
+      "bindings" -> Json.arr(Json.obj("portId" -> "in", "input" -> pathWithoutPath)))
+    errorOf(ruleBlock) should include ("At 'operator.bindings[0].input.path': attribute is missing")
+  }
+
+  private val pathWithFunction = Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name", "function" -> "lowerCase")
+
+  private val unknownFunction = "unknown attribute(s): function. Valid attributes of type 'pathInput' are: id, path, type."
+
+  it should "reject unknown attributes of an operator" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(operator: JsObject): String = {
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](complexRuleJson(operator))).getMessage
+    }
+    errorOf(pathWithFunction) should include (s"At 'operator': $unknownFunction")
+    errorOf(transformJson("lowerCase", "inputs" -> Json.arr(pathWithFunction))) should include (s"At 'operator.inputs[0]': $unknownFunction")
+    errorOf(transformJson("lowerCase", "plugin" -> "lowerCase")) should include (
+      "At 'operator': unknown attribute(s): plugin. Valid attributes of type 'transformInput' are: function, id, inputs, parameters, templates, type.")
+    val binding = Json.obj("portId" -> "in", "port" -> "in", "input" -> Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name"))
+    errorOf(Json.obj(TYPE -> "ruleBlockInput", ID -> "block", "ruleBlockId" -> "someBlock", "bindings" -> Json.arr(binding))) should include (
+      "At 'operator.bindings[0]': unknown attribute(s): port. Valid attributes are: input, portId.")
+  }
+
+  it should "reject unknown attributes of an operator in a linkage rule and in a rule block" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    val comparison = Json.obj(TYPE -> "Comparison", ID -> "compare", "weight" -> 1, "threshold" -> 0.0, "indexing" -> true, "metric" -> "equality",
+      "sourceInput" -> pathWithFunction, "targetInput" -> Json.obj(TYPE -> "pathInput", ID -> "t", "path" -> "name"), "parameters" -> Json.obj())
+    val linkageRule = Json.obj("operator" -> comparison, "filter" -> Json.obj(), "linkType" -> "http://www.w3.org/2002/07/owl#sameAs")
+    (the[BadUserInputException] thrownBy JsonSerialization.fromJson[LinkageRule](linkageRule)).getMessage should include (unknownFunction)
+    JsonSerialization.fromJson[LinkageRule](linkageRule ++ Json.obj("operator" -> (comparison + ("sourceInput" -> (pathWithFunction - "function")))))
+
+    val ruleBlock = Json.obj("operatorTree" -> pathWithFunction)
+    (the[BadUserInputException] thrownBy JsonSerialization.fromJson[RuleBlockModel](ruleBlock)).getMessage should include (unknownFunction)
+    JsonSerialization.fromJson[RuleBlockModel](Json.obj("operatorTree" -> (pathWithFunction - "function")))
+  }
+
+  private def comparisonJson(fields: (String, Json.JsValueWrapper)*): JsObject = {
+    def path(id: String) = Json.obj(TYPE -> "pathInput", ID -> id, "path" -> "name")
+    Json.obj(TYPE -> "Comparison", ID -> "compare", "weight" -> 1, "indexing" -> true, "metric" -> "equality",
+      "sourceInput" -> path("s"), "targetInput" -> path("t"), "parameters" -> Json.obj()) ++ Json.obj(fields: _*)
+  }
+
+  private def linkageRuleJson(fields: (String, Json.JsValueWrapper)*): JsObject = {
+    Json.obj("filter" -> Json.obj(), "linkType" -> "http://www.w3.org/2002/07/owl#sameAs") ++ Json.obj(fields: _*)
+  }
+
+  "Linkage rule JSON" should "read the nulls that it was written with and omit absent values" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    implicit val writeContext: WriteContext[JsValue] = TestWriteContext[JsValue]()
+    val withNulls = linkageRuleJson("operator" -> JsNull, "filter" -> Json.obj("limit" -> JsNull, "unambiguous" -> JsNull), "inverseLinkType" -> JsNull)
+    JsonSerialization.fromJson[LinkageRule](withNulls) shouldBe LinkageRule()
+    val written = LinkageRuleJsonFormat.write(LinkageRule()).as[JsObject]
+    written.keys should contain noneOf ("operator", "inverseLinkType")
+    (written \ "filter").as[JsObject] shouldBe Json.obj()
+
+    JsonSerialization.fromJson[RuleBlockModel](Json.obj("operatorTree" -> JsNull)) shouldBe RuleBlockModel.empty
+    RuleBlockContentJsonFormat.write(RuleBlockModel.empty).as[JsObject].keys should not contain "operatorTree"
+  }
+
+  it should "reject numbers and booleans that are written as strings" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(rule: JsObject): String = (the[BadUserInputException] thrownBy JsonSerialization.fromJson[LinkageRule](rule)).getMessage
+    errorOf(linkageRuleJson("operator" -> comparisonJson("weight" -> "1"))) should include ("At 'operator.weight': attribute must be a number")
+    errorOf(linkageRuleJson("operator" -> comparisonJson("threshold" -> "0.5"))) should include ("At 'operator.threshold': attribute must be a number")
+    errorOf(linkageRuleJson("operator" -> comparisonJson("indexing" -> "true"))) should include ("At 'operator.indexing': attribute must be a boolean")
+    errorOf(linkageRuleJson("filter" -> Json.obj("limit" -> "5"))) should include ("At 'filter.limit': attribute must be a number")
+    errorOf(linkageRuleJson("excludeSelfReferences" -> "true")) should include ("At 'excludeSelfReferences': attribute must be a boolean")
+  }
+
+  it should "reject an unknown operator type and a parameter that the plugin does not have" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    val aggregation = Json.obj(TYPE -> "Aggregation", ID -> "aggregate", "weight" -> 1, "aggregator" -> "min", "inputs" -> Json.arr(comparisonJson()))
+    JsonSerialization.fromJson[LinkageRule](linkageRuleJson("operator" -> (aggregation + ("parameters" -> Json.obj())))).operator.map(_.id.toString) shouldBe Some("aggregate")
+
+    val unknownType = the[BadUserInputException] thrownBy JsonSerialization.fromJson[LinkageRule](linkageRuleJson("operator" -> comparisonJson(TYPE -> "comparison")))
+    unknownType.getMessage should include ("At 'operator.type': unknown operator type 'comparison'. Expected one of: Comparison, Aggregation")
+
+    // The editor kept the weight and the threshold in the parameters as well
+    def errorOf(operator: JsObject): ValidationError = {
+      (the[ValidationException] thrownBy JsonSerialization.fromJson[LinkageRule](linkageRuleJson("operator" -> operator))).errors.head
+    }
+    val metricError = errorOf(comparisonJson("parameters" -> Json.obj("threshold" -> "0.5")))
+    metricError.id shouldBe Some(Identifier("compare"))
+    metricError.message should include ("threshold")
+    val aggregatorError = errorOf(aggregation + ("parameters" -> Json.obj("weight" -> "1")))
+    aggregatorError.id shouldBe Some(Identifier("aggregate"))
+    aggregatorError.message should include ("weight")
+  }
+
+  "Operator tree JSON" should "report a failing transformer and an invalid path with the operator id" in {
+
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(operator: JsObject): ValidationError = {
+      (the[ValidationException] thrownBy JsonSerialization.fromJson[TransformRule](complexRuleJson(operator))).errors.head
+    }
+    errorOf(transformJson("noSuchTransformer")).id shouldBe Some(Identifier("transform"))
+    errorOf(Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name[")).id shouldBe Some(Identifier("p"))
+  }
+
+  it should "reject a parameter and a template of a parameter that the transformer does not have" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    for(attribute <- Seq("parameters", "templates")) {
+      val error = (the[ValidationException] thrownBy JsonSerialization.fromJson[Input](
+        transformJson("constant", attribute -> Json.obj("valeu" -> "x")))).errors.head
+      error.id shouldBe Some(Identifier("transform"))
+      error.message should include ("valeu")
+      error.message should include ("Valid parameters are: value")
+    }
+  }
+
+  it should "no longer map a renamed transformer id" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    JsonSerialization.fromJson[Input](transformJson("negateTransformer")) shouldBe a[TransformInput]
+    a[ValidationException] should be thrownBy JsonSerialization.fromJson[Input](transformJson("negate"))
+  }
+
+  it should "read a rule block input without bindings" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    val ruleBlock = JsonSerialization.fromJson[Input](Json.obj(TYPE -> "ruleBlockInput", ID -> "block", "ruleBlockId" -> "someBlock"))
+    ruleBlock shouldBe RuleBlockInput("block", "someBlock")
+  }
+
+  it should "keep the parameter templates of a transformer" in {
+    val variables = TemplateVariables(Seq(
+      TemplateVariable("constantValue", "valueFromVariable", None, None, isSensitive = false, VariableScope.execution)))
+    val emptyContext = TestReadContext()
+    implicit val readContext: ReadContext = emptyContext.copy(templateVariables = emptyContext.templateVariables.withExecutionDefaults(variables))
+    val emptyWriteContext = TestWriteContext[JsValue]()
+    implicit val writeContext: WriteContext[JsValue] = emptyWriteContext.copy(templateVariables = emptyWriteContext.templateVariables.withExecutionDefaults(variables))
+    val json = transformJson("constant", "templates" -> Json.obj("value" -> "{{execution.constantValue}}"))
+    val transform = JsonSerialization.fromJson[Input](json).asInstanceOf[TransformInput]
+    transform.transformer shouldBe ConstantTransformer("valueFromVariable")
+    JsonSerialization.toJson[Input](transform) shouldBe json ++ Json.obj("parameters" -> Json.obj("value" -> "valueFromVariable"))
+  }
+
+  "Layout and annotation JSON" should "omit an absent width and height and read them as null" in {
+    val layout = RuleLayout(Map("a" -> NodePosition(1, 2)))
+    JsonSerialization.toJson(layout) shouldBe Json.parse("""{"nodePositions": {"a": {"x": 1, "y": 2}}}""")
+    val withNulls = Json.parse("""{"nodePositions": {"a": {"x": 1, "y": 2, "width": null, "height": null}}}""")
+    JsonSerialization.fromJson[RuleLayout](withNulls) shouldBe layout
+  }
+
+  it should "accept integers only" in {
+    def errorOf(position: String): String = {
+      val json = Json.parse(s"""{"nodePositions": {"a": $position}}""")
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[RuleLayout](json)).getMessage
+    }
+    errorOf("""{"x": 1.5, "y": 2}""") shouldBe "The layout JSON is invalid. At 'nodePositions.a.x': attribute must be an integer"
+    errorOf("""{"x": 1, "y": 2, "width": 10.2}""") should include ("At 'nodePositions.a.width': attribute must be an integer")
+    errorOf("""{"x": "1", "y": 2}""") should include ("At 'nodePositions.a.x': attribute must be a number")
+    JsonSerialization.fromJson[RuleLayout](Json.parse("""{"nodePositions": {"a": {"x": 1.0, "y": 2}}}""")) shouldBe RuleLayout(Map("a" -> NodePosition(1, 2)))
+  }
+
+  it should "no longer read the legacy forms" in {
+    a[BadUserInputException] should be thrownBy JsonSerialization.fromJson[RuleLayout](Json.parse("""{"nodePositions": {"a": [1, 2]}}"""))
+    val legacyNote = Json.parse("""{"stickyNotes": [{"id": "note", "content": "text", "color": "#fff", "position": [1, 2], "dimension": [3, 4]}]}""")
+    a[BadUserInputException] should be thrownBy JsonSerialization.fromJson[UiAnnotations](legacyNote)
+  }
+
+  it should "name the JSON path of an error inside a rule" in {
+    def errorOf(fields: (String, Json.JsValueWrapper)*): String = {
+      val json = complexRuleJson(Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name")) ++ Json.obj(fields: _*)
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](json)).getMessage
+    }
+    errorOf("layout" -> Json.parse("""{"nodePositions": {"p": {"x": 1}}}""")) should include ("At 'layout.nodePositions.p.y': attribute is missing")
+    val note = """{"id": "note", "content": "text", "color": "#fff", "position": {"x": 1, "y": 2.5}}"""
+    errorOf("uiAnnotations" -> Json.parse(s"""{"stickyNotes": [$note]}""")) should include (
+      "At 'uiAnnotations.stickyNotes[0].position.y': attribute must be an integer")
   }
 
   def testSerialization[T](obj: T)(implicit format: JsonFormat[T]): Unit = {

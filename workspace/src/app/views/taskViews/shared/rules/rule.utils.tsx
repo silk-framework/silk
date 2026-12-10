@@ -615,13 +615,18 @@ const ruleLayout = (nodes: IRuleOperatorNode[]): RuleLayout => {
     const nodePositions: RuleLayout["nodePositions"] = Object.create(null);
     nodes.forEach((node) => {
         if (node.position) {
-            // nodePositions[node.nodeId] = [Math.round(node.position.x), Math.round(node.position.y)];
-            nodePositions[node.nodeId] = {
+            const nodePosition: RuleLayout["nodePositions"][string] = {
                 x: Math.round(node.position.x),
                 y: Math.round(node.position.y),
-                width: node.dimension?.width ?? null,
-                height: node.dimension?.height ?? null,
             };
+            // A size that the user has not set is left out
+            if (node.dimension?.width != null) {
+                nodePosition.width = Math.round(node.dimension.width);
+            }
+            if (node.dimension?.height != null) {
+                nodePosition.height = Math.round(node.dimension.height);
+            }
+            nodePositions[node.nodeId] = nodePosition;
         }
     });
     return {

@@ -126,7 +126,6 @@ object EvaluateTransformApiDoc {
                 "isAttribute": false
             },
             "rules": {
-                "uriRule": null,
                 "typeRules": [],
                 "propertyRules": [
                     {

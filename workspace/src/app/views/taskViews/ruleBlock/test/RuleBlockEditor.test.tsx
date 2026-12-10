@@ -118,7 +118,7 @@ const createRuleBlockEditorHarness = () => {
 
     const mockRequestTaskData = jest.fn();
     const mockRequestRelatedItems = jest.fn();
-    const mockRequestUpdateProjectTask = jest.fn();
+    const mockRequestUpdateRuleBlockModel = jest.fn();
     const mockRequestRuleOperatorPluginsDetails = jest.fn();
     const mockRegisterError = jest.fn();
     let mockCapturedRuleEditorProps: CapturedRuleEditorProps | undefined;
@@ -141,8 +141,8 @@ const createRuleBlockEditorHarness = () => {
         requestTaskData: (...args) => mockRequestTaskData(...args),
         requestRelatedItems: (...args) => mockRequestRelatedItems(...args),
     }));
-    jest.doMock("@ducks/workspace/requests", () => ({
-        requestUpdateProjectTask: (...args) => mockRequestUpdateProjectTask(...args),
+    jest.doMock("../ruleBlock.requests", () => ({
+        requestUpdateRuleBlockModel: (...args) => mockRequestUpdateRuleBlockModel(...args),
     }));
     jest.doMock("@ducks/common/requests", () => ({
         requestRuleOperatorPluginsDetails: (...args) => mockRequestRuleOperatorPluginsDetails(...args),
@@ -212,7 +212,7 @@ const createRuleBlockEditorHarness = () => {
         RuleBlockEvaluationOptionalContext,
         mockRequestTaskData,
         mockRequestRelatedItems,
-        mockRequestUpdateProjectTask,
+        mockRequestUpdateRuleBlockModel,
         mockRuleEditorApi,
         getCapturedRuleEditorProps: () => mockCapturedRuleEditorProps,
         getLastInputPortDialogProps: () => mockLastInputPortDialogProps,
@@ -468,7 +468,7 @@ describe("RuleBlockEditor", () => {
             },
         ]);
         expect(editor.mockRequestRelatedItems).toHaveBeenCalledTimes(1);
-        expect(editor.mockRequestUpdateProjectTask).not.toHaveBeenCalled();
+        expect(editor.mockRequestUpdateRuleBlockModel).not.toHaveBeenCalled();
     });
 
     it("should keep unused-port warnings when saving returns a validation error", async () => {
@@ -501,7 +501,7 @@ describe("RuleBlockEditor", () => {
         });
         expect((saveResult! as RuleValidationError).isRuleValidationError).toBe(true);
         expect(editor.mockRequestRelatedItems).toHaveBeenCalledTimes(1);
-        expect(editor.mockRequestUpdateProjectTask).not.toHaveBeenCalled();
+        expect(editor.mockRequestUpdateRuleBlockModel).not.toHaveBeenCalled();
     });
 
     it("should reject duplicate port display orders even when no input-port node remains on the canvas", async () => {
@@ -524,7 +524,7 @@ describe("RuleBlockEditor", () => {
             warningMessages: ["taskViews.ruleBlock.warnings.unusedPorts"],
         });
         expect((saveResult! as RuleValidationError).nodeErrors).toStrictEqual([]);
-        expect(editor.mockRequestUpdateProjectTask).not.toHaveBeenCalled();
+        expect(editor.mockRequestUpdateRuleBlockModel).not.toHaveBeenCalled();
     });
 
     it("should add unused-port warnings when saving throws a rule validation error without warnings", async () => {
@@ -535,7 +535,7 @@ describe("RuleBlockEditor", () => {
         const editor = await renderRuleBlockEditor({
             ports,
         });
-        editor.mockRequestUpdateProjectTask.mockRejectedValueOnce(
+        editor.mockRequestUpdateRuleBlockModel.mockRejectedValueOnce(
             new RuleValidationError("taskViews.ruleBlock.errors.invalidPorts", [
                 {
                     nodeId: "nodeA",
@@ -566,7 +566,7 @@ describe("RuleBlockEditor", () => {
                 message: "duplicate display order",
             },
         ]);
-        expect(editor.mockRequestUpdateProjectTask).toHaveBeenCalledTimes(1);
+        expect(editor.mockRequestUpdateRuleBlockModel).toHaveBeenCalledTimes(1);
     });
 
     it("should return a warning when saving unused non-deprecated input ports", async () => {
@@ -593,7 +593,12 @@ describe("RuleBlockEditor", () => {
             success: true,
             warningMessages: ["taskViews.ruleBlock.warnings.unusedPorts"],
         });
-        expect(editor.mockRequestUpdateProjectTask).toHaveBeenCalledTimes(1);
+        expect(editor.mockRequestUpdateRuleBlockModel).toHaveBeenCalledTimes(1);
+        // The model itself is sent, it replaces the stored one
+        const [projectId, taskId, savedModel] = editor.mockRequestUpdateRuleBlockModel.mock.calls[0];
+        expect([projectId, taskId]).toEqual(["project1", "task1"]);
+        expect(savedModel.operatorTree).toMatchObject({ type: "inputPortInput", portId: "usedPort" });
+        expect(savedModel.ports).toHaveLength(2);
     });
 
     it("should not return an unused-port warning for deprecated input ports", async () => {
@@ -616,7 +621,7 @@ describe("RuleBlockEditor", () => {
             success: true,
             warningMessages: undefined,
         });
-        expect(editor.mockRequestUpdateProjectTask).toHaveBeenCalledTimes(1);
+        expect(editor.mockRequestUpdateRuleBlockModel).toHaveBeenCalledTimes(1);
     });
 
     it("should show the usage status control only when the rule block is in use and allow refreshing it", async () => {

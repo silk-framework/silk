@@ -17,9 +17,13 @@ object PluginSerializers {
   implicit object ParameterValuesJsonFormat extends JsonFormat[ParameterValues] {
 
     override def read(value: JsValue)(implicit readContext: ReadContext): ParameterValues = {
-      val parameters = ParameterValues((value \ PARAMETERS).as[JsObject].value.view.mapValues(readParameters).toMap)
-      val templates = ParameterValues((value \ TEMPLATES).asOpt[JsObject].map(_.value.view.mapValues(readTemplates).toMap).getOrElse(Map.empty))
-      parameters merge templates
+      read((value \ PARAMETERS).as[JsObject], (value \ TEMPLATES).asOpt[JsObject])
+    }
+
+    def read(parameters: JsObject, templates: Option[JsObject]): ParameterValues = {
+      val parameterValues = ParameterValues(parameters.value.view.mapValues(readParameters).toMap)
+      val templateValues = ParameterValues(templates.map(_.value.view.mapValues(readTemplates).toMap).getOrElse(Map.empty))
+      parameterValues merge templateValues
     }
 
     override def write(value: ParameterValues)(implicit writeContext: WriteContext[JsValue]): JsObject = {

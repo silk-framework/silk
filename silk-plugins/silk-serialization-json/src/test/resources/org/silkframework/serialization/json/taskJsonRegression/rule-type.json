@@ -1,0 +1,9 @@
+{
+  "type" : "type",
+  "id" : "personType",
+  "typeUri" : "<urn:type:Person>",
+  "metadata" : {
+    "label" : "Rule label",
+    "description" : "Rule description"
+  }
+}

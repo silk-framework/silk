@@ -6,10 +6,12 @@ import org.silkframework.config._
 import org.silkframework.dataset._
 import org.silkframework.entity.paths.UntypedPath
 import org.silkframework.rule._
-import org.silkframework.rule.input.{PathInput, TransformInput}
+import org.silkframework.rule.input.{Input, PathInput, TransformInput}
+import org.silkframework.rule.plugins.aggegrator.MinimumAggregator
+import org.silkframework.rule.plugins.distance.characterbased.LevenshteinDistance
 import org.silkframework.rule.plugins.distance.equality.EqualityMetric
 import org.silkframework.rule.plugins.transformer.value.ConstantTransformer
-import org.silkframework.rule.similarity.Comparison
+import org.silkframework.rule.similarity.{Aggregation, Comparison}
 import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.plugin.annotations.Plugin
 import org.silkframework.runtime.plugin.{ClassPluginDescription, PluginRegistry}
@@ -22,8 +24,6 @@ import org.silkframework.workspace.activity.workflow.WorkflowTest
 import org.silkframework.workspace.annotation.{StickyNote, UiAnnotations}
 import play.api.libs.json.{JsBoolean, JsObject, JsString, JsValue, Json}
 
-import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Paths}
 import java.time.Instant
 
 /**
@@ -36,13 +36,9 @@ import java.time.Instant
   * additionally checks that reading the canonical JSON back and re-writing it is stable.
   * The remaining tests cover the payloads the format rejects and the value shapes it accepts.
   *
-  * To (re-)generate the fixtures, set the environment variable TASK_JSON_REGRESSION_WRITE_DIR to
-  * this module's src/test/resources/org/silkframework/serialization/json/taskJsonRegression
-  * directory and run the suite once; it will
-  * write the fixtures and fail, so that generation cannot silently pass in CI. Review the diff of
-  * the generated files before committing — a changed fixture means a changed wire format.
+  * See [[JsonFixtureComparison]] for how to (re-)generate the fixtures.
   */
-class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with ConfigTestTrait {
+class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with ConfigTestTrait with JsonFixtureComparison {
 
   behavior of "Canonical task JSON"
 
@@ -67,9 +63,6 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
   }
 
   private implicit val readContext: ReadContext = TestReadContext()
-
-  private final val regenerateDirEnvVar = "TASK_JSON_REGRESSION_WRITE_DIR"
-  private final val fixtureResourceFolder = "taskJsonRegression"
 
   private val metaData = MetaData(
     label = Some("Task label"),
@@ -152,7 +145,9 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
     )
     implicit val context: WriteContext[JsValue] = TestWriteContext[JsValue]()
     val actual = format.write(transformTask)
-    compareWithFixture("transform-all-options", actual)
+    // What the format options add is written only
+    compareWithFixture("transform-all-options", actual,
+      lenient = Set("properties", "relations", "schemata", "schemata.input", "schemata.output"))(GenericTaskJsonFormat.read)
     // Canonical JSON must survive a read -> write round trip unchanged.
     format.write(format.read(actual)) shouldBe actual
   }
@@ -161,13 +156,25 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
     val spec = LinkSpec(
       source = DatasetSelection("sourceDataset", Uri("urn:type:Person")),
       target = DatasetSelection("targetDataset", Uri("urn:type:Person")),
-      rule = LinkageRule(operator = Some(Comparison(
-        id = "labelComparison",
-        threshold = 0.1,
-        metric = EqualityMetric(),
-        inputs = DPair[org.silkframework.rule.input.Input](
-          PathInput("sourceLabel", UntypedPath("label")),
-          PathInput("targetLabel", UntypedPath("label"))
+      rule = LinkageRule(operator = Some(Aggregation(
+        id = "minimum",
+        weight = 2,
+        aggregator = MinimumAggregator(),
+        operators = Seq(
+          Comparison(
+            id = "labelComparison",
+            threshold = 0.1,
+            metric = EqualityMetric(),
+            inputs = DPair[Input](PathInput("sourceLabel", UntypedPath("label")), PathInput("targetLabel", UntypedPath("label")))
+          ),
+          Comparison(
+            id = "nameComparison",
+            weight = 3,
+            threshold = 2.0,
+            indexing = false,
+            metric = LevenshteinDistance(qGramsSize = 3),
+            inputs = DPair[Input](PathInput("sourceName", UntypedPath("name")), PathInput("targetName", UntypedPath("name")))
+          )
         )
       )))
     )
@@ -294,6 +301,23 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
     ex.getMessage should include("parameters")
   }
 
+  it should "reject an unknown attribute at the root" in {
+    // The project JSON spells it 'metaData'
+    val ex = the[BadUserInputException] thrownBy {
+      JsonSerialization.fromJson[Task[TaskSpec]](datasetJson() ++ Json.obj("metaData" -> Json.obj("label" -> "Label")))
+    }
+    ex.getMessage shouldBe "The task JSON is invalid. unknown attribute(s): metaData. Valid attributes are: " +
+      "data, executionVariables, id, metadata, project, properties, relations, schemata, taskType."
+  }
+
+  it should "reject a task type at the root that differs from the one of the task data" in {
+    JsonSerialization.fromJson[Task[TaskSpec]](datasetJson() ++ Json.obj(TASKTYPE -> TASK_TYPE_DATASET)).id.toString shouldBe "someDataset"
+    val ex = the[BadUserInputException] thrownBy {
+      JsonSerialization.fromJson[Task[TaskSpec]](datasetJson() ++ Json.obj(TASKTYPE -> TASK_TYPE_TRANSFORM))
+    }
+    ex.getMessage shouldBe "The task JSON is invalid. At 'taskType': must be 'Dataset' as in 'data.taskType', but is 'Transform'"
+  }
+
   it should "reject an unknown attribute in the task data" in {
     // A plugin parameter next to 'parameters' instead of inside it used to be dropped silently.
     val ex = the[BadUserInputException] thrownBy {
@@ -382,38 +406,15 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
     ) ++ JsObject(envelopeFields)
   }
 
-  /**
-    * Serializes the task, compares it against the committed fixture and checks read/write round-trip stability.
-    */
+  /** Serializes the task, compares it against the committed fixture and checks read/write round-trip stability. */
   private def checkFixture(name: String,
                            task: Task[TaskSpec],
                            context: WriteContext[JsValue] = TestWriteContext[JsValue]()): Unit = {
     val actual = GenericTaskJsonFormat.write(task)(context)
-    compareWithFixture(name, actual)
+    compareWithFixture(name, actual)(GenericTaskJsonFormat.read)
     // Canonical JSON must survive a read -> write round trip unchanged.
     val roundTrip = GenericTaskJsonFormat.write(GenericTaskJsonFormat.read(actual))(context)
     roundTrip shouldBe actual
-  }
-
-  private def compareWithFixture(name: String, actual: JsValue): Unit = {
-    sys.env.get(regenerateDirEnvVar) match {
-      case Some(dir) =>
-        val file = Paths.get(dir).resolve(s"$name.json")
-        Files.createDirectories(file.getParent)
-        Files.write(file, Json.prettyPrint(actual).getBytes(StandardCharsets.UTF_8))
-        fail(s"Fixture '$name' has been (re-)written to $file. Review the diff and re-run without $regenerateDirEnvVar set.")
-      case None =>
-        // Resolved relative to this class, i.e. src/test/resources/org/silkframework/serialization/json/
-        val resourcePath = s"$fixtureResourceFolder/$name.json"
-        Option(getClass.getResourceAsStream(resourcePath)) match {
-          case Some(stream) =>
-            val expected = try { Json.parse(stream) } finally { stream.close() }
-            actual shouldBe expected
-          case None =>
-            fail(s"Missing fixture '$resourcePath'. Set $regenerateDirEnvVar to the fixture resource " +
-              s"directory of this module (see class doc) and re-run to generate it. Actual JSON:\n${Json.prettyPrint(actual)}")
-        }
-    }
   }
 }
 

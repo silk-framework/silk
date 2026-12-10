@@ -1,0 +1,64 @@
+{
+  "type" : "object",
+  "id" : "address",
+  "sourcePath" : "address",
+  "mappingTarget" : {
+    "uri" : "<urn:prop:address>",
+    "valueType" : {
+      "nodeType" : "UriValueType"
+    },
+    "isBackwardProperty" : true,
+    "isAttribute" : false
+  },
+  "rules" : {
+    "uriRule" : {
+      "type" : "uri",
+      "id" : "uri",
+      "pattern" : "urn:person:{id}",
+      "metadata" : {
+        "label" : "Rule label",
+        "description" : "Rule description"
+      }
+    },
+    "typeRules" : [ {
+      "type" : "type",
+      "id" : "personType",
+      "typeUri" : "<urn:type:Person>",
+      "metadata" : {
+        "label" : "Rule label",
+        "description" : "Rule description"
+      }
+    } ],
+    "propertyRules" : [ {
+      "type" : "direct",
+      "id" : "name",
+      "sourcePath" : "name",
+      "mappingTarget" : {
+        "uri" : "<urn:prop:name>",
+        "valueType" : {
+          "nodeType" : "IntValueType"
+        },
+        "isBackwardProperty" : false,
+        "isAttribute" : true
+      },
+      "metadata" : {
+        "label" : "Rule label",
+        "description" : "Rule description"
+      },
+      "inputId" : "namePath"
+    }, {
+      "type" : "object",
+      "id" : "nested",
+      "sourcePath" : "nested",
+      "rules" : {
+        "typeRules" : [ ],
+        "propertyRules" : [ ]
+      },
+      "metadata" : { }
+    } ]
+  },
+  "metadata" : {
+    "label" : "Rule label",
+    "description" : "Rule description"
+  }
+}
