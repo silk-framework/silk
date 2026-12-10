@@ -3,6 +3,7 @@ package org.silkframework.serialization.json
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode
 import io.swagger.v3.oas.annotations.media.{ArraySchema, DiscriminatorMapping, Schema}
 import org.silkframework.rule.input._
+import org.silkframework.runtime.plugin.PluginRegistry
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext}
 import org.silkframework.runtime.validation.ValidationException
 import org.silkframework.serialization.json.InputJsonSerializer._
@@ -130,11 +131,12 @@ object TransformInputDto {
 
   implicit lazy val writes: OWrites[TransformInputDto] = typedWrites(TRANSFORM_INPUT)(Json.writes[TransformInputDto])
 
-  /** A failing transformer is reported with the operator id. */
+  /** A failing transformer is reported with the operator id. A parameter that the transformer does not have is rejected. */
   def read(dto: TransformInputDto)(implicit readContext: ReadContext): TransformInput = {
     val inputs = dto.inputs.map(InputDto.read).toIndexedSeq
     try {
-      val transformer = Transformer(dto.function, ParameterValuesJsonFormat.read(dto.parameters, dto.templates))
+      val parameters = ParameterValuesJsonFormat.read(dto.parameters, dto.templates)
+      val transformer = PluginRegistry.create[Transformer](dto.function, parameters, ignoreNonExistingParameters = false)
       TransformInput(dto.id, transformer, inputs)
     } catch {
       case ex: Exception => throw new ValidationException(ex.getMessage, dto.id, "Transformation")

@@ -582,10 +582,10 @@ object MappingTargetDto extends JsonCompanion[MappingTarget, MappingTargetDto] {
 @Schema(description = "The type of the values that a mapping rule generates.")
 case class ValueTypeDto(@Schema(description = "The identifier of the value type.", requiredMode = RequiredMode.REQUIRED, example = "StringValueType")
                         nodeType: String,
-                        @Schema(description = "The datatype URI. Required by 'CustomValueType', not used by the other types.",
+                        @Schema(description = "The datatype URI. Required by 'CustomValueType', rejected for the other types.",
                           requiredMode = RequiredMode.NOT_REQUIRED, implementation = classOf[String])
                         uri: Option[String],
-                        @Schema(description = "The language tag. Required by 'LanguageValueType', not used by the other types.",
+                        @Schema(description = "The language tag. Required by 'LanguageValueType', rejected for the other types.",
                           requiredMode = RequiredMode.NOT_REQUIRED, implementation = classOf[String], example = "en")
                         lang: Option[String])
 
@@ -611,8 +611,13 @@ object ValueTypeDto extends JsonCompanion[ValueType, ValueTypeDto] {
   )(ValueTypeDto.apply _).flatMap {
     case ValueTypeDto(ValueType.CUSTOM_VALUE_TYPE_ID, None, _) => failAt(URI, "error.path.missing")
     case ValueTypeDto(ValueType.LANGUAGE_VALUE_TYPE_ID, _, None) => failAt(LANG, "error.path.missing")
+    // Would be dropped silently otherwise
+    case ValueTypeDto(nodeType, Some(_), _) if nodeType != ValueType.CUSTOM_VALUE_TYPE_ID => failAt(URI, unusedBy(nodeType, ValueType.CUSTOM_VALUE_TYPE_ID))
+    case ValueTypeDto(nodeType, _, Some(_)) if nodeType != ValueType.LANGUAGE_VALUE_TYPE_ID => failAt(LANG, unusedBy(nodeType, ValueType.LANGUAGE_VALUE_TYPE_ID))
     case dto => Reads.pure(dto)
   })
+
+  private def unusedBy(nodeType: String, usedBy: String): String = s"attribute is not used by value type '$nodeType', only by '$usedBy'"
 
   lazy val writes: OWrites[ValueTypeDto] = Json.writes[ValueTypeDto]
 

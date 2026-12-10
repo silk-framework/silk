@@ -644,6 +644,21 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     noLang.getMessage should include ("At 'mappingTarget.valueType.lang': attribute is missing")
   }
 
+  it should "reject a language tag and a datatype URI of a value type that does not use them" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(valueType: JsObject): String = {
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](
+        directRuleJson(Json.obj(URI -> "urn:prop:name", "valueType" -> valueType)))).getMessage
+    }
+    errorOf(Json.obj("nodeType" -> "StringValueType", "lang" -> "de")) should include (
+      "At 'mappingTarget.valueType.lang': attribute is not used by value type 'StringValueType', only by 'LanguageValueType'")
+    errorOf(Json.obj("nodeType" -> ValueType.LANGUAGE_VALUE_TYPE_ID, "lang" -> "de", URI -> "urn:type:custom")) should include (
+      "At 'mappingTarget.valueType.uri': attribute is not used by value type 'LanguageValueType', only by 'CustomValueType'")
+    // A null is an absent value
+    JsonSerialization.fromJson[TransformRule](
+      directRuleJson(Json.obj(URI -> "urn:prop:name", "valueType" -> Json.obj("nodeType" -> "StringValueType", "lang" -> JsNull, URI -> JsNull))))
+  }
+
   it should "reject a boolean that is sent as a string" in {
     implicit val readContext: ReadContext = TestReadContext()
     val ex = the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](
@@ -759,6 +774,17 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     }
     errorOf(transformJson("noSuchTransformer")).id shouldBe Some(Identifier("transform"))
     errorOf(Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name[")).id shouldBe Some(Identifier("p"))
+  }
+
+  it should "reject a parameter and a template of a parameter that the transformer does not have" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    for(attribute <- Seq("parameters", "templates")) {
+      val error = (the[ValidationException] thrownBy JsonSerialization.fromJson[Input](
+        transformJson("constant", attribute -> Json.obj("valeu" -> "x")))).errors.head
+      error.id shouldBe Some(Identifier("transform"))
+      error.message should include ("valeu")
+      error.message should include ("Valid parameters are: value")
+    }
   }
 
   it should "no longer map a renamed transformer id" in {

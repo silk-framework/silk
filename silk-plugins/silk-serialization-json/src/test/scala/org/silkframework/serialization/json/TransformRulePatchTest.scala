@@ -9,6 +9,7 @@ import org.silkframework.rule._
 import org.silkframework.rule.input.{PathInput, TransformInput}
 import org.silkframework.rule.plugins.transformer.normalize.LowerCaseTransformer
 import org.silkframework.runtime.serialization.{ReadContext, TestReadContext, TestWriteContext, WriteContext}
+import org.silkframework.runtime.validation.BadUserInputException
 import org.silkframework.serialization.json.JsonSerializers.TransformRuleJsonFormat
 import org.silkframework.util.Uri
 import play.api.libs.json.{JsObject, JsValue, Json}
@@ -99,6 +100,11 @@ class TransformRulePatchTest extends AnyFlatSpec with Matchers {
       patched shouldBe complexForm
       read(patched).operator shouldBe rule.operator
     }
+  }
+
+  it should "reject the read-only source paths without the operator tree" in {
+    val ex = the[BadUserInputException] thrownBy patch(complex, """{"sourcePaths": ["city"]}""")
+    ex.getMessage should include ("At 'sourcePaths': attribute is read-only")
   }
 
   private def json(rule: TransformRule): JsObject = TransformRuleJsonFormat.write(rule).as[JsObject]

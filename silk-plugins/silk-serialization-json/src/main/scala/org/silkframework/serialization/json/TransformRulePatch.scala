@@ -1,5 +1,6 @@
 package org.silkframework.serialization.json
 
+import org.silkframework.runtime.validation.BadUserInputException
 import org.silkframework.serialization.json.JsonSerializers.{LAYOUT, OPERATOR, TYPE, UI_ANNOTATIONS}
 import play.api.libs.json.{JsNull, JsObject}
 
@@ -10,12 +11,18 @@ import play.api.libs.json.{JsNull, JsObject}
   * Two additions keep attributes of the old value from staying behind:
   *  - The operator tree, the value type, the layout and the UI annotations are replaced as a whole.
   *  - If the patch changes the rule type, the attributes that the new type does not have are dropped.
+  *
+  * The read-only source paths are only accepted together with the operator tree that they are derived from.
   */
 object TransformRulePatch {
 
   private val replacedAttributes = Set(OPERATOR, MappingTargetDto.VALUE_TYPE, LAYOUT, UI_ANNOTATIONS)
 
   def apply(rule: JsObject, patch: JsObject): JsObject = {
+    if(patch.keys.contains(ComplexRuleDto.SOURCE_PATHS) && !patch.keys.contains(OPERATOR)) {
+      throw BadUserInputException(s"The mapping rule JSON is invalid. At '${ComplexRuleDto.SOURCE_PATHS}': attribute is read-only. " +
+        s"The source paths are derived from the operator tree, change the paths in '$OPERATOR'.")
+    }
     val newType = (patch \ TYPE).asOpt[String].filterNot((rule \ TYPE).asOpt[String].contains)
     val keptRule = newType.flatMap(TransformRuleDto.attributes.get) match {
       case Some(attributes) => JsObject(rule.fields.filter { case (attribute, _) => attributes.contains(attribute) })
