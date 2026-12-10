@@ -85,7 +85,13 @@ class SilkErrorHandler (env: Environment,
     * @param message A message.
     */
   override protected def onNotFound(request: RequestHeader, message: String): Future[Result] = {
-    Future.successful(NotFound(views.html.defaultpages.devNotFound(request.method, request.uri, Some(router.get))(request)))
+    if (request.path.contains("/workflow/editor/")) {
+      // The legacy workflow editor is only available if a plugin providing it is installed
+      val errorMessage = "The workflow editor plugin is not supported in the open source version of the Silk framework."
+      Future.successful(NotFound(views.html.clientError(errorMessage, title = "Workflow editor not available")(request, workspaceReact)))
+    } else {
+      Future.successful(NotFound(views.html.defaultpages.devNotFound(request.method, request.uri, Some(router.get))(request)))
+    }
   }
 
   /**
