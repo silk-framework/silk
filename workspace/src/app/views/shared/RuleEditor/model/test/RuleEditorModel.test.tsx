@@ -1473,16 +1473,61 @@ describe("Rule editor model", () => {
     );
 
     it.each([
-        ["an empty rule payload", { task: { data: { nodes: [], edges: [] } } }],
-        ["unrelated JSON", { task: "Write a test" }],
-    ])("ignores %s in the clipboard without recording an edit", async (_description, payload) => {
+        ["unrelated JSON", { task: "Write a test" }, "No rule data found in the clipboard."],
+        [
+            "an invalid second node",
+            {
+                task: {
+                    data: {
+                        nodes: [
+                            {
+                                nodeId: "a",
+                                pluginId: "pluginA",
+                                pluginType: "unknown",
+                                position: { x: 0, y: 0 },
+                                inputHandleIds: [],
+                            },
+                            {
+                                nodeId: "b",
+                                pluginId: "pluginA",
+                                pluginType: "unknown",
+                                position: { y: 0 },
+                                inputHandleIds: [],
+                            },
+                        ],
+                        edges: [],
+                    },
+                },
+            },
+            "Cannot paste rule: task.data.nodes[1].position.x: expected a finite number.",
+        ],
+    ] as const)("warns about %s before preparing or recording an edit", async (_description, payload, message) => {
         const prepareClipboardPaste = jest.fn();
-        await ruleEditorModel({ contextOverrides: { prepareClipboardPaste } });
+        const i18n = createInstance();
+        await i18n.init({ lng: "en", resources: { en: { translation: englishTranslations } } });
+        const Errors = () => (
+            <output>
+                {useSelector(errorSelector)
+                    .errors.map((error) => error.message)
+                    .join(" ")}
+            </output>
+        );
+        await ruleEditorModel({
+            contextOverrides: { prepareClipboardPaste },
+            wrapModel: (model) => (
+                <I18nextProvider i18n={i18n}>
+                    {model}
+                    <Errors />
+                </I18nextProvider>
+            ),
+        });
         const clipboardStore = createClipboardStore();
         clipboardStore.clipboardData.setData("text/plain", JSON.stringify(payload));
 
         await dispatchClipboardEvent("paste", clipboardStore.clipboardData);
 
+        expect(screen.getByText(message)).toBeInTheDocument();
+        expect(currentContext().elements).toHaveLength(0);
         expect(currentContext().canUndo).toBe(false);
         expect(currentContext().unsavedChanges).toBe(false);
         expect(prepareClipboardPaste).not.toHaveBeenCalled();

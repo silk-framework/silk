@@ -30,7 +30,6 @@ import {
     ExecuteExternalRuleModelChange,
     ExternalRuleModelChangeCallbacks,
     PreparedClipboardPaste,
-    RuleClipboardTask,
     RuleEditorElement,
     RuleEditorNode,
     RuleEditorNodeParameterValue,
@@ -40,6 +39,7 @@ import {
     RuleNodeCopySerialization,
     StickyNodePropType,
 } from "./RuleEditorModel.typings";
+import { parseRuleClipboardTask, RuleClipboardError } from "./ruleClipboard";
 import reactFlowUtils from "../../ReactFlow/ReactFlow.utils";
 import { NodeContent, RuleNodeContentProps } from "../view/ruleNode/NodeContent";
 import { maxNumberValuePicker, setConditionalMap } from "../../../../utils/basicUtils";
@@ -1693,99 +1693,95 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         if (!clipboardData) {
             return;
         }
-        let task: RuleClipboardTask | undefined;
         try {
-            task = JSON.parse(clipboardData)?.task;
-        } catch {
-            registerError("RuleEditorModel.pasteCopiedNodes", t("RuleEditor.clipboard.noRuleData"), null, {
-                errorNotificationInstanceId: RULE_EDITOR_NOTIFICATION_INSTANCE,
-                intent: "warning",
-            });
-            return;
-        }
-        try {
-            if (task && Array.isArray(task.data?.nodes) && task.data.nodes.length && Array.isArray(task.data.edges)) {
-                const preparedPaste: PreparedClipboardPaste = (await ruleEditorContext.prepareClipboardPaste?.(
-                    task,
-                )) ?? {
-                    taskData: task.data,
-                };
-                if (isReadOnly() || generation !== editGeneration.current) {
-                    return;
-                }
-                const { taskData: preparedTaskData, externalChange } = preparedPaste;
-                changeElementsInternal((els) => {
-                    const nodes: RuleNodeCopySerialization[] = preparedTaskData.nodes ?? [];
-                    const nodeIdMap = new Map<string, string>();
-                    const newNodes: RuleEditorNode[] = [];
-                    nodes.forEach((node) => {
-                        const position = { x: node.position.x + 100, y: node.position.y + 100 };
-                        const op = fetchRuleOperatorByPluginId(node.pluginId, node.pluginType);
-                        if (!op) throw new Error(`Missing plugins for operator plugin ${node.pluginId}`);
-                        const newNode = createNodeInternal(op, position, node.parameters, node.nodeMetaData);
-                        if (newNode) {
-                            const existingInputHandleIds = new Set(utils.inputHandles(newNode).map((h) => h.id));
-                            const missingInputHandleIds = node.inputHandleIds.filter(
-                                (id) => !existingInputHandleIds.has(id) && Number.isInteger(Number.parseInt(id)),
-                            );
-                            if (missingInputHandleIds.length > 0) {
-                                const missingInputHandles = missingInputHandleIds.map((id) =>
-                                    utils.createInputHandle(Number.parseInt(id)),
-                                );
-                                newNode.data.handles?.push(...missingInputHandles);
-                            }
-                            newNode.data.nodeDimensions = node.dimension;
-                            nodeIdMap.set(node.nodeId, newNode.id);
-                            newNodes.push({
-                                ...newNode,
-                                data: {
-                                    ...newNode.data,
-                                    introductionTime: {
-                                        run: 1800,
-                                        delay: 300,
-                                    },
-                                },
-                            });
-                        }
-                    });
-                    if (!newNodes.length) {
-                        return els;
-                    }
-                    const newEdges: Edge[] = [];
-                    preparedTaskData.edges.forEach((edge) => {
-                        if (
-                            typeof edge.source === "string" &&
-                            typeof edge.target === "string" &&
-                            typeof edge.targetHandle === "string" &&
-                            nodeIdMap.has(edge.source) &&
-                            nodeIdMap.has(edge.target)
-                        ) {
-                            const newEdge = utils.createEdge(
-                                nodeIdMap.get(edge.source)!!,
-                                nodeIdMap.get(edge.target)!!,
-                                edge.targetHandle,
-                                edge.type ?? "step",
-                            );
-                            newEdges.push(newEdge);
-                        }
-                    });
-                    startChangeTransaction();
-                    const withExternalChange = externalChange
-                        ? addAndExecuteRuleModelChangeInternal(
-                              RuleModelChangesFactory.executeExternalRuleModelChange(externalChange),
-                              els,
-                          )
-                        : els;
-                    const withNodes = addAndExecuteRuleModelChangeInternal(
-                        RuleModelChangesFactory.addNodes(newNodes),
-                        withExternalChange,
-                    );
-                    selectElements(newNodes, newEdges);
-                    return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addEdges(newEdges), withNodes);
-                });
+            const task = parseRuleClipboardTask(clipboardData);
+            const preparedPaste: PreparedClipboardPaste = (await ruleEditorContext.prepareClipboardPaste?.(task)) ?? {
+                taskData: task.data,
+            };
+            if (isReadOnly() || generation !== editGeneration.current) {
+                return;
             }
+            const { taskData: preparedTaskData, externalChange } = preparedPaste;
+            changeElementsInternal((els) => {
+                const nodes: RuleNodeCopySerialization[] = preparedTaskData.nodes ?? [];
+                const nodeIdMap = new Map<string, string>();
+                const newNodes: RuleEditorNode[] = [];
+                nodes.forEach((node) => {
+                    const position = { x: node.position.x + 100, y: node.position.y + 100 };
+                    const op = fetchRuleOperatorByPluginId(node.pluginId, node.pluginType);
+                    if (!op) throw new Error(`Missing plugins for operator plugin ${node.pluginId}`);
+                    const newNode = createNodeInternal(op, position, node.parameters, node.nodeMetaData);
+                    if (newNode) {
+                        const existingInputHandleIds = new Set(utils.inputHandles(newNode).map((h) => h.id));
+                        const missingInputHandleIds = node.inputHandleIds.filter(
+                            (id) => !existingInputHandleIds.has(id) && Number.isInteger(Number.parseInt(id)),
+                        );
+                        if (missingInputHandleIds.length > 0) {
+                            const missingInputHandles = missingInputHandleIds.map((id) =>
+                                utils.createInputHandle(Number.parseInt(id)),
+                            );
+                            newNode.data.handles?.push(...missingInputHandles);
+                        }
+                        newNode.data.nodeDimensions = node.dimension;
+                        nodeIdMap.set(node.nodeId, newNode.id);
+                        newNodes.push({
+                            ...newNode,
+                            data: {
+                                ...newNode.data,
+                                introductionTime: {
+                                    run: 1800,
+                                    delay: 300,
+                                },
+                            },
+                        });
+                    }
+                });
+                if (!newNodes.length) {
+                    return els;
+                }
+                const newEdges: Edge[] = [];
+                preparedTaskData.edges.forEach((edge) => {
+                    if (
+                        typeof edge.source === "string" &&
+                        typeof edge.target === "string" &&
+                        typeof edge.targetHandle === "string" &&
+                        nodeIdMap.has(edge.source) &&
+                        nodeIdMap.has(edge.target)
+                    ) {
+                        const newEdge = utils.createEdge(
+                            nodeIdMap.get(edge.source)!!,
+                            nodeIdMap.get(edge.target)!!,
+                            edge.targetHandle,
+                            edge.type ?? "step",
+                        );
+                        newEdges.push(newEdge);
+                    }
+                });
+                startChangeTransaction();
+                const withExternalChange = externalChange
+                    ? addAndExecuteRuleModelChangeInternal(
+                          RuleModelChangesFactory.executeExternalRuleModelChange(externalChange),
+                          els,
+                      )
+                    : els;
+                const withNodes = addAndExecuteRuleModelChangeInternal(
+                    RuleModelChangesFactory.addNodes(newNodes),
+                    withExternalChange,
+                );
+                selectElements(newNodes, newEdges);
+                return addAndExecuteRuleModelChangeInternal(RuleModelChangesFactory.addEdges(newEdges), withNodes);
+            });
         } catch (err) {
-            registerError("RuleEditorModel.pasteCopiedNodes", err?.message, err, {
+            const message =
+                err instanceof RuleClipboardError
+                    ? err.code === "noRuleData"
+                        ? t("RuleEditor.clipboard.noRuleData")
+                        : t("RuleEditor.clipboard.invalidRuleData", {
+                              path: err.path,
+                              reason: t(`RuleEditor.clipboard.reasons.${err.reason}`, { id: err.id }),
+                          })
+                    : err?.message;
+            registerError("RuleEditorModel.pasteCopiedNodes", message, err instanceof RuleClipboardError ? null : err, {
                 errorNotificationInstanceId: RULE_EDITOR_NOTIFICATION_INSTANCE,
                 intent: "warning",
             });

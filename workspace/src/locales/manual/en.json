@@ -826,7 +826,18 @@
     },
     "RuleEditor": {
         "clipboard": {
-            "noRuleData": "No rule data found in the clipboard."
+            "noRuleData": "No rule data found in the clipboard.",
+            "invalidRuleData": "Cannot paste rule: {{path}}: {{reason}}.",
+            "reasons": {
+                "object": "expected an object",
+                "string": "expected a string",
+                "identifier": "expected a nonempty identifier",
+                "number": "expected a finite number",
+                "array": "expected an array",
+                "nodes": "expected a nonempty node array",
+                "duplicate": "duplicate node ID “{{id}}”",
+                "unknownNode": "unknown copied node “{{id}}”"
+            }
         },
         "edge": {
             "menu": {

@@ -174,8 +174,9 @@ export const RuleModelChangesFactory = {
     },
 };
 
-export interface RuleNodeCopySerialization
-    extends Pick<IRuleOperatorNode, "nodeId" | "pluginId" | "pluginType" | "dimension"> {
+export interface RuleNodeCopySerialization extends Pick<IRuleOperatorNode, "nodeId" | "pluginId" | "dimension"> {
+    /** Resolved against the destination editor's plugin registry on paste. */
+    pluginType: string;
     position: NodePosition;
     parameters?: RuleOperatorNodeParameters;
     inputHandleIds: string[];
