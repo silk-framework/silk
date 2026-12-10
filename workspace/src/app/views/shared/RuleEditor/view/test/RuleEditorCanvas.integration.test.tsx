@@ -199,6 +199,27 @@ describe("Rule editor integration with React Flow v12", () => {
         expect(rulePositions()).toEqual(original);
     });
 
+    it.each([
+        ["textField", "input"],
+        ["code", ".cm-editor"],
+    ] as const)("keeps the node in place when dragging in a %s parameter", async (type, selector) => {
+        const parameter = { type, label: "Value", required: false, advanced: false, defaultValue: "", orderIdx: 0 };
+        const { source } = await setup({
+            initialRuleOperatorNodes: [
+                ruleTestHelper.createRuleOperatorNode({ nodeId: "source", parameters: { value: "select this text" } }),
+                ruleTestHelper.createRuleOperatorNode({ nodeId: "target", inputs: ["source"] }),
+            ],
+            operatorSpec: new Map([["unknown", new Map([["value", parameter]])]]),
+        });
+        const field = source.querySelector<HTMLElement>(selector);
+        expect(field).toBeInTheDocument();
+        const original = rulePositions();
+        startMouseDrag(field!);
+        await releaseMouseDrag();
+        expect(rulePositions()).toEqual(original);
+        expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    });
+
     it("commits a completed group drag in one undoable edit", async () => {
         const { source, getNode } = await setup();
         const target = getNode("target")!;
