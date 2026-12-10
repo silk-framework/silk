@@ -4,6 +4,7 @@ import helper.IntegrationTestTrait
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.must.Matchers
 import org.silkframework.config.MetaData
+import org.silkframework.plugins.templating.jinja.JinjaTemplateEngine
 import org.silkframework.rule.input.{InputPortInput, TransformInput, Transformer}
 import org.silkframework.rule.plugins.transformer.value.ConstantTransformer
 import org.silkframework.rule.{RuleBlockInputExample, RuleBlockModel, RuleBlockPort, RuleBlockSpec}
@@ -11,7 +12,7 @@ import org.silkframework.runtime.plugin.PluginContext
 import org.silkframework.runtime.serialization.WriteContext
 import org.silkframework.runtime.templating.{TemplateVariable, TemplateVariables, VariableScope}
 import org.silkframework.serialization.json.JsonSerialization
-import org.silkframework.util.Identifier
+import org.silkframework.util.{ConfigTestTrait, Identifier}
 import org.silkframework.workspace.SingleProjectWorkspaceProviderTestTrait
 import play.api.libs.json.{JsObject, JsValue, Json}
 import play.api.libs.ws.WSResponse
@@ -22,6 +23,7 @@ import scala.concurrent.Await
 import scala.concurrent.duration.DurationInt
 
 class RuleBlockTaskApiTest extends AnyFlatSpec
+    with ConfigTestTrait
     with SingleProjectWorkspaceProviderTestTrait
     with IntegrationTestTrait
     with Matchers {
@@ -33,6 +35,9 @@ class RuleBlockTaskApiTest extends AnyFlatSpec
   override def projectPathInClasspath: String = "diProjects/relatedItemsProject.zip"
 
   override def routes: Option[Class[Routes]] = Some(classOf[testWorkspace.Routes])
+
+  // Templates are disabled by default
+  override def propertyMap: Map[String, Option[String]] = Map("config.variables.engine" -> Some(JinjaTemplateEngine.id))
 
   private def evaluateRuleBlock(taskId: String, ruleBlockModel: RuleBlockModel): JsValue = {
     val path = controllers.ruleBlock.routes.RuleBlockTaskApi.evaluateRuleBlock(projectId, taskId).url
