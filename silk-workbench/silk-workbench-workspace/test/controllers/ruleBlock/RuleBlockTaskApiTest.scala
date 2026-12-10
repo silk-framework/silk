@@ -178,12 +178,21 @@ class RuleBlockTaskApiTest extends AnyFlatSpec
 
   it should "reject an invalid model and keep the stored one" in {
     val taskId = "invalidRuleBlockModel"
-    project.addTask(taskId, RuleBlockSpec(), MetaData(Some("Invalid rule block model")))
-    val invalidModel = Json.obj("operatorTree" -> Json.obj("type" -> "pathInput", "id" -> "path"))
+    val stored = RuleBlockModel(
+      ports = IndexedSeq(RuleBlockPort(Identifier("nameInput"), label = "Name", displayOrder = 1)),
+      operator = Some(InputPortInput(id = Identifier("inputPortNode"), portId = Identifier("nameInput")))
+    )
+    project.addTask(taskId, RuleBlockSpec(stored), MetaData(Some("Invalid rule block model")))
 
-    val response = putRuleBlockModel(taskId, invalidModel)
-    response.status mustBe 400
-    response.body must include ("At 'path': attribute is missing")
-    project.task[RuleBlockSpec](taskId).data.operator mustBe None
+    val invalidOperator = putRuleBlockModel(taskId, Json.obj("operatorTree" -> Json.obj("type" -> "pathInput", "id" -> "path")))
+    invalidOperator.status mustBe 400
+    invalidOperator.body must include ("At 'path': attribute is missing")
+
+    // Would replace the stored model with an empty one if unknown attributes were ignored
+    val wrapped = putRuleBlockModel(taskId, Json.obj("ruleBlockModel" -> Json.obj("ports" -> Json.arr())))
+    wrapped.status mustBe 400
+    wrapped.body must include ("unknown attribute(s): ruleBlockModel")
+
+    project.task[RuleBlockSpec](taskId).data.ruleBlockModel mustBe stored
   }
 }

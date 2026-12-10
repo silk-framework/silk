@@ -534,6 +534,7 @@ object JsonSerializers {
     final val OPERATOR_TREE = "operatorTree"
 
     override def read(value: JsValue)(implicit readContext: ReadContext): RuleBlockModel = {
+      requireKnownAttributes(value, Set(PORTS, INPUT_EXAMPLES, OPERATOR_TREE, LAYOUT, UI_ANNOTATIONS), "rule block model")
       RuleBlockModel(
         ports = arrayValueOption(value, PORTS)
           .map(array => readAllPorts(array.value.toIndexedSeq))

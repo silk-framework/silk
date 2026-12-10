@@ -245,6 +245,11 @@ object JsonHelpers {
     rejectUnknownAttributes(attributesOf[T], "Valid attributes are", fields)
   }
 
+  /** [[strictReads]] for a hand-written format: throws a [[BadUserInputException]] if the JSON is no object or has other attributes. */
+  def requireKnownAttributes(json: JsValue, validAttributes: Set[String], name: String): Unit = {
+    parseDto(json, name)(rejectUnknownAttributes(validAttributes, "Valid attributes are", Reads.pure(())))
+  }
+
   private def rejectUnknownAttributes[T](validAttributes: Set[String], validLabel: String, fields: Reads[T]): Reads[T] = Reads {
     case json: JsObject =>
       val unknownAttributes = (json.keys.toSet -- validAttributes).toSeq.sorted
