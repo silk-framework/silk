@@ -1047,6 +1047,41 @@ describe("Rule editor model", () => {
         expect(nodeById("nodeA").position).toEqual(laterPosition);
     });
 
+    it("preserves parameter undo history when a change arrives during save", async () => {
+        let finishSave: (result: RuleSaveResult) => void;
+        const saveResult = new Promise<RuleSaveResult>((resolve) => {
+            finishSave = resolve;
+        });
+        const InlineParameters = () => {
+            const content = React.useContext(RuleEditorModelContext).nodes[0]?.data.content;
+            return <>{typeof content === "function" && content({})}</>;
+        };
+        await ruleEditorModel({
+            initialRuleNodes: [node({ nodeId: "nodeA" })],
+            operatorSpec: new Map([["testPlugin", new Map([["param A", parameterSpecification("param A")]])]]),
+            contextOverrides: { saveRule: () => saveResult },
+            children: <InlineParameters />,
+        });
+        const input = screen.getByRole("textbox");
+        fireEvent.change(input, { target: { value: "submitted" } });
+        let saving: ReturnType<RuleEditorModelContextProps["saveRule"]>;
+        act(() => {
+            saving = currentContext().saveRule();
+        });
+        expect(input).toHaveAttribute("readonly");
+        act(() => execute().changeNodeParameter("nodeA", "param A", "late change"));
+        await act(async () => {
+            finishSave({ success: true });
+            await saving;
+        });
+        expect(currentOperatorNodes()[0].parameters["param A"]).toBe("submitted");
+        act(() => {
+            currentContext().undo();
+        });
+        expect(currentOperatorNodes()[0].parameters["param A"]).toBe("Value A");
+        expect(screen.getByRole("textbox")).not.toHaveAttribute("readonly");
+    });
+
     it("should keep undo history after saving and track the saved state marker", async () => {
         await ruleEditorModel({
             initialRuleNodes: [node({ nodeId: "nodeA", position: { x: 1, y: 2 } })],

@@ -1964,6 +1964,9 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         newValue: RuleEditorNodeParameterValue,
         autoStartTransaction: boolean = true,
     ) => {
+        if (isReadOnly()) {
+            return;
+        }
         const changeValue = (from: RuleEditorNodeParameterValue, to: RuleEditorNodeParameterValue) => {
             // This does not change the actual elements, so we provide dummy elements
             addAndExecuteRuleModelChangeInternal(
