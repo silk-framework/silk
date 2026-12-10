@@ -51,6 +51,9 @@ interface ConnectionGesture {
     hoveredNode?: RuleEditorNode;
 }
 
+const isEditableTarget = (target: EventTarget | null) =>
+    target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"));
+
 const releaseTarget = (event: MouseEvent | TouchEvent): Element | null => {
     const point = "changedTouches" in event ? event.changedTouches[0] : event;
     return point ? document.elementFromPoint(point.clientX, point.clientY) : null;
@@ -96,7 +99,7 @@ export const RuleEditorCanvas = () => {
     const ruleEditorUiContext = React.useContext(RuleEditorUiContext);
     const [contextMenu, setContextMenu] = React.useState<React.JSX.Element | null>(null);
     const [previews, setPreviews] = React.useState<{ generation: number; nodes: Map<string, NodePreview> }>();
-    const dragGeneration = React.useRef<number>();
+    const dragSession = React.useRef<{ generation: number }>();
     const connectionGesture = React.useRef<ConnectionGesture>({});
     const previousHandles = React.useRef(new Map<string, HandleDefaultProps[] | undefined>());
     const updateNodeInternals = useUpdateNodeInternals();
@@ -141,17 +144,22 @@ export const RuleEditorCanvas = () => {
         }
     }, [modelContext.nodes, updateNodeInternals]);
 
+    const activeDrag = () => {
+        const session = dragSession.current;
+        return session?.generation === modelContext.initializationGeneration ? session : undefined;
+    };
+
     const onNodesChange = (changes: NodeChange[]) => {
         modelContext.applySelectionChanges(
             changes.filter((change) => change.type === "select"),
             "node",
         );
-        const dragging = dragGeneration.current === modelContext.initializationGeneration;
+        const session = activeDrag();
         const previewChanges = changes.filter(
             (change) =>
                 change.type === "dimensions" ||
                 change.type === "remove" ||
-                (change.type === "position" && (dragging || change.dragging)),
+                (change.type === "position" && (session || change.dragging)),
         );
         if (previewChanges.length) {
             const generation = modelContext.initializationGeneration;
@@ -172,10 +180,17 @@ export const RuleEditorCanvas = () => {
                 return { generation, nodes: next };
             });
         }
-        // v12 emits dragging=false for keyboard movement and the last update of a pointer drag.
+        if (session && changes.some((change) => change.type === "position" && change.dragging === false)) {
+            // React Flow emits this batch even on abort, when it skips the synchronous drag-stop callback.
+            queueMicrotask(() => {
+                if (dragSession.current === session) {
+                    dragSession.current = undefined;
+                }
+            });
+        }
         const keyboardPositions = new Map<string, XYPosition>();
         changes.forEach((change) => {
-            if (change.type === "position" && !dragging && !change.dragging && change.position) {
+            if (change.type === "position" && !session && !change.dragging && change.position) {
                 keyboardPositions.set(change.id, change.position);
             }
         });
@@ -192,12 +207,13 @@ export const RuleEditorCanvas = () => {
     };
 
     const onNodeDragStop = (_event: MouseEvent | TouchEvent, _node: Node, movedNodes: Node[]) => {
-        if (!editingDisabled && dragGeneration.current === modelContext.initializationGeneration) {
+        const session = activeDrag();
+        dragSession.current = undefined;
+        if (!editingDisabled && session) {
             modelContext.executeModelEditOperation.moveNodePositions(
                 new Map(movedNodes.map(({ id, position }) => [id, position])),
             );
         }
-        dragGeneration.current = undefined;
     };
 
     /** Clones the given nodes with a small offset. */
@@ -421,16 +437,7 @@ export const RuleEditorCanvas = () => {
         }
     };
 
-    const canDeleteSelection = async () => {
-        const activeElement = document.activeElement;
-        return (
-            !disableHotkeys &&
-            !(
-                activeElement instanceof HTMLElement &&
-                (activeElement.isContentEditable || activeElement.matches("input, textarea, select"))
-            )
-        );
-    };
+    const canDeleteSelection = async () => !disableHotkeys && !isEditableTarget(document.activeElement);
 
     /** Edge menu */
     const onEdgeContextMenu = (event: ReactMouseEvent, edge: Edge) => {
@@ -563,9 +570,16 @@ export const RuleEditorCanvas = () => {
                 onReconnect={editingDisabled ? undefined : onReconnect}
                 onReconnectEnd={onReconnectEnd}
                 onNodeDragStart={() => {
-                    dragGeneration.current = modelContext.initializationGeneration;
+                    dragSession.current = { generation: modelContext.initializationGeneration };
                 }}
                 onNodeDragStop={onNodeDragStop}
+                onKeyDownCapture={(event) => {
+                    // React Flow also marks keyboard position changes with dragging=false.
+                    if (activeDrag() && event.key.startsWith("Arrow") && !isEditableTarget(event.target)) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                    }
+                }}
                 onNodeMouseEnter={onNodeMouseEnter}
                 onNodeMouseLeave={onNodeMouseLeave}
                 onNodeContextMenu={onNodeContextMenu}

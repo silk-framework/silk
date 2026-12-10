@@ -1,5 +1,12 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { getViewportForBounds, ReactFlowProvider, useReactFlow, useStore, useViewport } from "@xyflow/react";
+import {
+    getViewportForBounds,
+    ReactFlowProvider,
+    useReactFlow,
+    useStore,
+    useViewport,
+    XYPosition,
+} from "@xyflow/react";
 import React from "react";
 import { renderWrapper } from "../../../../../../../test/integration/TestHelper";
 import ruleTestHelper from "../../../../taskViews/shared/rules/tests/ruleTestHelper";
@@ -95,6 +102,21 @@ const setup = async (overrides: Partial<RuleEditorContextProps> = {}) => {
     return { container, source, getNode, getEdge };
 };
 
+const rulePositions = (): XYPosition[] => JSON.parse(screen.getByTestId("rule-positions").textContent!);
+
+const startMouseDrag = (node: HTMLElement) => {
+    fireEvent.mouseDown(node, { view: window, clientX: 150, clientY: 150 });
+    fireEvent.mouseMove(window, { view: window, clientX: 165, clientY: 150 });
+    fireEvent.mouseMove(window, { view: window, clientX: 180, clientY: 150 });
+};
+
+const releaseMouseDrag = () =>
+    act(async () => {
+        fireEvent.mouseUp(window, { view: window, clientX: 195, clientY: 150 });
+        // D3 suppresses clicks until its zero-delay mouseup timer has run.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    });
+
 const dropOnCanvas = (container: HTMLElement, payload: object) => {
     const event = new MouseEvent("drop", { bubbles: true, clientX: 185, clientY: 155 });
     Object.defineProperty(event, "dataTransfer", {
@@ -169,13 +191,77 @@ describe("Rule editor integration with React Flow v12", () => {
 
     it("records a keyboard move in the model and undoes it", async () => {
         const { source } = await setup();
-        const positions = () => screen.getByTestId("rule-positions").textContent;
-        const original = positions();
+        const original = rulePositions();
         fireEvent.click(source);
         fireEvent.keyDown(source, { key: "ArrowRight", code: "ArrowRight" });
-        await waitFor(() => expect(JSON.parse(positions()!)[0]).toMatchObject({ x: 30, y: 30 }));
+        await waitFor(() => expect(rulePositions()[0]).toEqual({ x: 30, y: 30 }));
         fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-        expect(positions()).toBe(original);
+        expect(rulePositions()).toEqual(original);
+    });
+
+    it("commits a completed group drag in one undoable edit", async () => {
+        const { source, getNode } = await setup();
+        const target = getNode("target")!;
+        const original = rulePositions();
+        fireEvent.click(source);
+        fireEvent.keyDown(document, { key: "Alt", code: "AltLeft" });
+        fireEvent.click(target, { altKey: true });
+        fireEvent.keyUp(document, { key: "Alt", code: "AltLeft" });
+
+        const initialPreview = source.style.transform;
+        try {
+            startMouseDrag(source);
+            await waitFor(() => expect(source.style.transform).not.toBe(initialPreview));
+            const preview = source.style.transform;
+            fireEvent.keyDown(source, { key: "ArrowRight", code: "ArrowRight" });
+            expect(source.style.transform).toBe(preview);
+            expect(rulePositions()).toEqual(original);
+        } finally {
+            await releaseMouseDrag();
+        }
+
+        const [movedSource, movedTarget] = rulePositions();
+        const deltaX = movedSource.x - original[0].x;
+        expect(deltaX).toBeGreaterThan(0);
+        expect(movedTarget.x - original[1].x).toBe(deltaX);
+        const undo = screen.getByRole("button", { name: "Undo" });
+        fireEvent.click(undo);
+        expect(rulePositions()).toEqual(original);
+        expect(undo).toBeDisabled();
+    });
+
+    it("records an undoable keyboard move after deleting a node mid-drag", async () => {
+        const { source, getNode } = await setup();
+        const original = rulePositions();
+        const initialPreview = source.style.transform;
+
+        try {
+            startMouseDrag(source);
+            await waitFor(() => expect(source.style.transform).not.toBe(initialPreview));
+            expect(rulePositions()).toEqual(original);
+
+            fireEvent.keyDown(document, { key: "Backspace", code: "Backspace" });
+            fireEvent.keyUp(document, { key: "Backspace", code: "Backspace" });
+            await waitFor(() => expect(getNode("source")).not.toBeInTheDocument());
+            fireEvent.mouseMove(window, { view: window, clientX: 195, clientY: 150 });
+        } finally {
+            await releaseMouseDrag();
+        }
+
+        const afterDeletion = [original[1]];
+        expect(rulePositions()).toEqual(afterDeletion);
+        const target = getNode("target")!;
+        fireEvent.keyDown(target, { key: "Enter", code: "Enter" });
+        fireEvent.keyDown(target, { key: "ArrowRight", code: "ArrowRight" });
+        await waitFor(() => expect(rulePositions()).toEqual([{ x: 405, y: 60 }]));
+
+        const undo = screen.getByRole("button", { name: "Undo" });
+        fireEvent.click(undo);
+        expect(rulePositions()).toEqual(afterDeletion);
+        fireEvent.click(undo);
+        expect(rulePositions()).toHaveLength(original.length);
+        expect(rulePositions()).toEqual(expect.arrayContaining(original));
+        expect(undo).toBeDisabled();
     });
 
     it("hands a rule-block drop its flow position in a panned and zoomed viewport", async () => {
