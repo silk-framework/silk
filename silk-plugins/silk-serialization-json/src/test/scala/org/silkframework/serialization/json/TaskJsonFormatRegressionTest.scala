@@ -108,7 +108,8 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
         TEMPLATES -> Json.obj("param1" -> "{{execution.param1Value}}")
       )
     )
-    checkFixture("dataset-templates-execution-variables", JsonSerialization.fromJson[Task[TaskSpec]](seedJson))
+    checkFixture("dataset-templates-execution-variables", JsonSerialization.fromJson[Task[TaskSpec]](seedJson),
+      lenient = Set("executionVariables"))
   }
 
   private def transformTask = PlainTask[TaskSpec]("transformTask", TransformSpec(
@@ -143,7 +144,9 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
     )
     implicit val context: WriteContext[JsValue] = TestWriteContext[JsValue]()
     val actual = format.write(transformTask)
-    compareWithFixture("transform-all-options", actual)
+    // What the format options add is written only
+    compareWithFixture("transform-all-options", actual,
+      lenient = Set(taskEnvelope, "properties", "relations", "schemata", "schemata.input", "schemata.output"))(GenericTaskJsonFormat.read)
     // Canonical JSON must survive a read -> write round trip unchanged.
     format.write(format.read(actual)) shouldBe actual
   }
@@ -162,7 +165,9 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
         )
       )))
     )
-    checkFixture("linking", PlainTask[TaskSpec]("linkingTask", spec, metaData))
+    val rule = "data.parameters.rule"
+    checkFixture("linking", PlainTask[TaskSpec]("linkingTask", spec, metaData),
+      lenient = Set("data.parameters.referenceLinks", rule, s"$rule.filter", s"$rule.operator", s"$rule.operator.parameters"))
   }
 
   it should "stay stable for workflow tasks" in {
@@ -170,7 +175,8 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
       replaceableInputs = Seq(WorkflowTest.DS_A1),
       replaceableOutputs = Seq(WorkflowTest.OUTPUT)
     )
-    checkFixture("workflow", PlainTask[TaskSpec]("workflowTask", workflow, metaData))
+    checkFixture("workflow", PlainTask[TaskSpec]("workflowTask", workflow, metaData),
+      lenient = Set("data.parameters", "data.parameters.operators", "data.parameters.datasets"))
   }
 
   it should "stay stable for custom tasks" in {
@@ -216,7 +222,9 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
         uiAnnotations = UiAnnotations(Seq(stickyNote))
       )
     )
-    checkFixture("rule-block", PlainTask[TaskSpec]("ruleBlockTask", spec, metaData))
+    val model = "data.parameters.ruleBlockModel"
+    checkFixture("rule-block", PlainTask[TaskSpec]("ruleBlockTask", spec, metaData),
+      lenient = Set(s"$model.ports", s"$model.inputExamples", s"$model.inputExamples.inputs"))
   }
 
   it should "reject task JSON without a data object" in {
@@ -373,14 +381,20 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
     ) ++ JsObject(envelopeFields)
   }
 
+  /** The root of the task JSON ignores unknown attributes by decision, see [[TaskDto.taskDtoReads]]. */
+  private val taskEnvelope = ""
+
   /**
     * Serializes the task, compares it against the committed fixture and checks read/write round-trip stability.
+    *
+    * @param lenient The objects of the task data that still accept unknown attributes, see [[JsonFixtureComparison]].
     */
   private def checkFixture(name: String,
                            task: Task[TaskSpec],
+                           lenient: Set[String] = Set.empty,
                            context: WriteContext[JsValue] = TestWriteContext[JsValue]()): Unit = {
     val actual = GenericTaskJsonFormat.write(task)(context)
-    compareWithFixture(name, actual)
+    compareWithFixture(name, actual, lenient + taskEnvelope)(GenericTaskJsonFormat.read)
     // Canonical JSON must survive a read -> write round trip unchanged.
     val roundTrip = GenericTaskJsonFormat.write(GenericTaskJsonFormat.read(actual))(context)
     roundTrip shouldBe actual

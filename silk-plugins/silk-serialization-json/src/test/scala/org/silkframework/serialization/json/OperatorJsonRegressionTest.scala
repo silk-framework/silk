@@ -61,8 +61,8 @@ class OperatorJsonRegressionTest extends AnyFlatSpec with Matchers with JsonFixt
   /** Serializes the operator, compares it against the committed fixture and checks read/write round-trip stability. */
   private def checkFixture(name: String, operator: Input): Unit = {
     val actual = InputJsonFormat.write(operator)
-    compareWithFixture(name, actual)
     implicit val readContext: ReadContext = TestReadContext()
+    compareWithFixture(name, actual)(InputJsonFormat.read)
     val readBack = InputJsonFormat.read(actual)
     readBack shouldBe operator
     InputJsonFormat.write(readBack) shouldBe actual

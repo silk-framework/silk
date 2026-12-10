@@ -114,8 +114,8 @@ class TransformRuleJsonRegressionTest extends AnyFlatSpec with Matchers with Jso
   /** Serializes the rule, compares it against the committed fixture and checks read/write round-trip stability. */
   private def checkFixture(name: String, rule: TransformRule): Unit = {
     val actual = TransformRuleJsonFormat.write(rule)
-    compareWithFixture(name, actual)
     // A fresh context per read: ids of an earlier read must not be taken.
+    compareWithFixture(name, actual)(TransformRuleJsonFormat.read(_)(TestReadContext()))
     implicit val readContext: ReadContext = TestReadContext()
     val readBack = TransformRuleJsonFormat.read(actual)
     readBack shouldBe rule

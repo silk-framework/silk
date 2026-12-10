@@ -29,19 +29,20 @@ class LayoutJsonRegressionTest extends AnyFlatSpec with Matchers with JsonFixtur
     StickyNote("unsized", "other", "#000", NodePosition(7, 8))
   ))
 
+  // Both accept unknown attributes by decision: only the editors write them.
   it should "stay stable for a layout" in {
-    checkFixture("layout", layout)
+    checkFixture("layout", layout, lenient = Set("") ++ layout.nodePositions.keys.map("nodePositions." + _))
   }
 
   it should "stay stable for UI annotations" in {
-    checkFixture("uiAnnotations", uiAnnotations)
+    checkFixture("uiAnnotations", uiAnnotations, lenient = Set("", "stickyNotes", "stickyNotes.position"))
   }
 
   /** Serializes the value, compares it against the committed fixture and checks read/write round-trip stability. */
-  private def checkFixture[T](name: String, value: T)(implicit format: JsonFormat[T]): Unit = {
+  private def checkFixture[T](name: String, value: T, lenient: Set[String])(implicit format: JsonFormat[T]): Unit = {
     val actual = format.write(value)
-    compareWithFixture(name, actual)
     implicit val readContext: ReadContext = TestReadContext()
+    compareWithFixture(name, actual, lenient)(format.read)
     val readBack = format.read(actual)
     readBack shouldBe value
     format.write(readBack) shouldBe actual
