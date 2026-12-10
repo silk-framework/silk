@@ -13,7 +13,7 @@ import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.plugin.{PluginContext, PluginRegistry}
 import org.silkframework.runtime.serialization.WriteContext
 import org.silkframework.serialization.json.JsonSerializers._
-import org.silkframework.serialization.json.{InputJsonSerializer, JsonHelpers, JsonSerialization, PathInputDto, TransformInputDto}
+import org.silkframework.serialization.json.{AggregationDto, ComparisonDto, InputJsonSerializer, JsonHelpers, JsonSerialization, PathInputDto, SimilarityOperatorDto, TransformInputDto}
 import org.silkframework.workspace.{Project, ProjectTask, Workspace, WorkspaceFactory}
 import play.api.libs.json.{JsArray, JsObject, JsValue, Json}
 
@@ -51,7 +51,7 @@ object LinkingTaskApiUtils {
 
   // Path to traverse in a linking rule without changing anything
   private val pathToTraverse = Seq(PARAMETERS, LinkSpecJsonFormat.RULE, OPERATOR)
-  private val operatorTypes = Set(AggregationJsonFormat.AGGREGATION_TYPE, ComparisonJsonFormat.COMPARISON_TYPE, InputJsonSerializer.PATH_INPUT, InputJsonSerializer.TRANSFORM_INPUT)
+  private val operatorTypes = Set(SimilarityOperatorDto.AGGREGATION, SimilarityOperatorDto.COMPARISON, InputJsonSerializer.PATH_INPUT, InputJsonSerializer.TRANSFORM_INPUT)
 
   /** Add labels to linking rule operator parameter values if available */
   def addLabelsRecursive(jsArray: JsArray,
@@ -93,16 +93,16 @@ object LinkingTaskApiUtils {
                                        workspace: Workspace,
                                        project: Project): JsObject = {
     operatorType match {
-      case AggregationJsonFormat.AGGREGATION_TYPE =>
-        val withAddedOperatorParameterLabels = updateOperatorParameterValues(jsObject, JsonHelpers.stringValue(jsObject, AggregationJsonFormat.AGGREGATOR), classOf[Aggregator])
+      case SimilarityOperatorDto.AGGREGATION =>
+        val withAddedOperatorParameterLabels = updateOperatorParameterValues(jsObject, JsonHelpers.stringValue(jsObject, AggregationDto.AGGREGATOR), classOf[Aggregator])
         withAddedOperatorParameterLabels ++ Json.obj(
-          AggregationJsonFormat.OPERATORS -> addLabelsRecursive((jsObject \ AggregationJsonFormat.OPERATORS).as[JsArray], labelReplaceData)
+          AggregationDto.INPUTS -> addLabelsRecursive((jsObject \ AggregationDto.INPUTS).as[JsArray], labelReplaceData)
         )
-      case ComparisonJsonFormat.COMPARISON_TYPE =>
-        val withAddedOperatorParameterLabels = updateOperatorParameterValues(jsObject, JsonHelpers.stringValue(jsObject, ComparisonJsonFormat.METRIC), classOf[DistanceMeasure])
+      case SimilarityOperatorDto.COMPARISON =>
+        val withAddedOperatorParameterLabels = updateOperatorParameterValues(jsObject, JsonHelpers.stringValue(jsObject, ComparisonDto.METRIC), classOf[DistanceMeasure])
         withAddedOperatorParameterLabels ++ Json.obj(
-          ComparisonJsonFormat.SOURCEINPUT -> addLabelsRecursive((jsObject \ ComparisonJsonFormat.SOURCEINPUT).as[JsObject], labelReplaceData.copy(isTarget = false)),
-          ComparisonJsonFormat.TARGETINPUT -> addLabelsRecursive((jsObject \ ComparisonJsonFormat.TARGETINPUT).as[JsObject], labelReplaceData.copy(isTarget = true))
+          ComparisonDto.SOURCE_INPUT -> addLabelsRecursive((jsObject \ ComparisonDto.SOURCE_INPUT).as[JsObject], labelReplaceData.copy(isTarget = false)),
+          ComparisonDto.TARGET_INPUT -> addLabelsRecursive((jsObject \ ComparisonDto.TARGET_INPUT).as[JsObject], labelReplaceData.copy(isTarget = true))
         )
       case InputJsonSerializer.TRANSFORM_INPUT =>
         val withAddedOperatorParameterLabels = updateOperatorParameterValues(jsObject, JsonHelpers.stringValue(jsObject, TransformInputDto.FUNCTION), classOf[Transformer])

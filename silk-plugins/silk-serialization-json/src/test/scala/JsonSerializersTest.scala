@@ -12,7 +12,7 @@ import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.plugin.{ClassPluginDescription, PluginRegistry}
 import org.silkframework.runtime.serialization._
 import org.silkframework.runtime.templating.{SimpleSubstitutionTemplateEngine, TemplateVariable, TemplateVariables, VariableScope}
-import org.silkframework.runtime.validation.{BadUserInputException, TaskValidationException, ValidationError, ValidationException}
+import org.silkframework.runtime.validation.{BadUserInputException, ValidationError, ValidationException}
 import org.silkframework.util.ConfigTestTrait
 import org.silkframework.execution.report.{EntitySample, SampleEntities, SampleEntitiesSchema}
 import org.silkframework.rule.execution.TransformReport
@@ -427,75 +427,20 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     testSerialization(ruleBlockSpec)
   }
 
-  it should "reject rule block ports without displayOrder in JSON" in {
-    val json =
-      Json.obj(
-        TASKTYPE -> TASK_TYPE_RULE_BLOCK,
-        PARAMETERS -> Json.obj(
-          "ruleBlockModel" -> Json.obj(
-            "ports" -> Json.arr(
-              Json.obj(
-                ID -> "missingOrderPort",
-                "label" -> "Missing order"
-              )
-            )
-          )
-        )
-      )
-
-    val ex = the[TaskValidationException] thrownBy {
-      JsonSerialization.fromJson[RuleBlockSpec](json)
+  it should "name the port and the attribute that a rule block port is missing" in {
+    def errorOf(ports: JsObject*): String = {
+      val json = Json.obj(TASKTYPE -> TASK_TYPE_RULE_BLOCK, PARAMETERS -> Json.obj("ruleBlockModel" -> Json.obj("ports" -> ports)))
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[RuleBlockSpec](json)).getMessage
     }
-    ex.getMessage should include("missing required field 'displayOrder'")
-    ex.getMessage should include("missingOrderPort")
-  }
-
-  it should "reject rule block ports without label in JSON" in {
-    val json =
-      Json.obj(
-        TASKTYPE -> TASK_TYPE_RULE_BLOCK,
-        PARAMETERS -> Json.obj(
-          "ruleBlockModel" -> Json.obj(
-            "ports" -> Json.arr(
-              Json.obj(
-                ID -> "missingLabelPort",
-                "displayOrder" -> 1
-              )
-            )
-          )
-        )
-      )
-
-    val ex = the[TaskValidationException] thrownBy {
-      JsonSerialization.fromJson[RuleBlockSpec](json)
-    }
-    ex.getMessage should include("missing required field 'label'")
-    ex.getMessage should include("missingLabelPort")
-  }
-
-  // Fixing one missing field per round trip is what makes authoring a rule block expensive.
-  it should "report every missing port field of a rule block at once" in {
-    val json =
-      Json.obj(
-        TASKTYPE -> TASK_TYPE_RULE_BLOCK,
-        PARAMETERS -> Json.obj(
-          "ruleBlockModel" -> Json.obj(
-            "ports" -> Json.arr(
-              Json.obj(ID -> "barePort"),
-              Json.obj(ID -> "missingLabelPort", "displayOrder" -> 2)
-            )
-          )
-        )
-      )
-
-    val ex = the[TaskValidationException] thrownBy {
-      JsonSerialization.fromJson[RuleBlockSpec](json)
-    }
-    // Both fields of the first port and the one of the second, in a single message.
-    ex.getMessage should include("missing required fields 'label', 'displayOrder'")
-    ex.getMessage should include("barePort")
-    ex.getMessage should include("missing required field 'label'")
-    ex.getMessage should include("missingLabelPort")
+    errorOf(Json.obj(ID -> "port", "label" -> "Port")) shouldBe "The rule block model JSON is invalid. At 'ports[0].displayOrder': attribute is missing"
+    errorOf(Json.obj(ID -> "port", "displayOrder" -> 1)) shouldBe "The rule block model JSON is invalid. At 'ports[0].label': attribute is missing"
+    errorOf(Json.obj(ID -> "port", "label" -> "", "displayOrder" -> 1)) should include ("At 'ports[0].label': must not be empty")
+    errorOf(Json.obj(ID -> "port", "label" -> "Port", "displayOrder" -> "1")) should include ("At 'ports[0].displayOrder': attribute must be a number")
+    // Fixing one missing attribute per round trip is what makes authoring a rule block expensive
+    val all = errorOf(Json.obj(ID -> "barePort"), Json.obj(ID -> "missingLabelPort", "displayOrder" -> 2))
+    all should include ("At 'ports[0].label': attribute is missing")
+    all should include ("At 'ports[0].displayOrder': attribute is missing")
+    all should include ("At 'ports[1].label': attribute is missing")
   }
 
   it should "reject an unknown input type by name instead of failing with a MatchError" in {
@@ -767,7 +712,61 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     JsonSerialization.fromJson[RuleBlockModel](Json.obj("operatorTree" -> (pathWithFunction - "function")))
   }
 
-  it should "report a failing transformer and an invalid path with the operator id" in {
+  private def comparisonJson(fields: (String, Json.JsValueWrapper)*): JsObject = {
+    def path(id: String) = Json.obj(TYPE -> "pathInput", ID -> id, "path" -> "name")
+    Json.obj(TYPE -> "Comparison", ID -> "compare", "weight" -> 1, "indexing" -> true, "metric" -> "equality",
+      "sourceInput" -> path("s"), "targetInput" -> path("t"), "parameters" -> Json.obj()) ++ Json.obj(fields: _*)
+  }
+
+  private def linkageRuleJson(fields: (String, Json.JsValueWrapper)*): JsObject = {
+    Json.obj("filter" -> Json.obj(), "linkType" -> "http://www.w3.org/2002/07/owl#sameAs") ++ Json.obj(fields: _*)
+  }
+
+  "Linkage rule JSON" should "read the nulls that it was written with and omit absent values" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    implicit val writeContext: WriteContext[JsValue] = TestWriteContext[JsValue]()
+    val withNulls = linkageRuleJson("operator" -> JsNull, "filter" -> Json.obj("limit" -> JsNull, "unambiguous" -> JsNull), "inverseLinkType" -> JsNull)
+    JsonSerialization.fromJson[LinkageRule](withNulls) shouldBe LinkageRule()
+    val written = LinkageRuleJsonFormat.write(LinkageRule()).as[JsObject]
+    written.keys should contain noneOf ("operator", "inverseLinkType")
+    (written \ "filter").as[JsObject] shouldBe Json.obj()
+
+    JsonSerialization.fromJson[RuleBlockModel](Json.obj("operatorTree" -> JsNull)) shouldBe RuleBlockModel.empty
+    RuleBlockContentJsonFormat.write(RuleBlockModel.empty).as[JsObject].keys should not contain "operatorTree"
+  }
+
+  it should "reject numbers and booleans that are written as strings" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(rule: JsObject): String = (the[BadUserInputException] thrownBy JsonSerialization.fromJson[LinkageRule](rule)).getMessage
+    errorOf(linkageRuleJson("operator" -> comparisonJson("weight" -> "1"))) should include ("At 'operator.weight': attribute must be a number")
+    errorOf(linkageRuleJson("operator" -> comparisonJson("threshold" -> "0.5"))) should include ("At 'operator.threshold': attribute must be a number")
+    errorOf(linkageRuleJson("operator" -> comparisonJson("indexing" -> "true"))) should include ("At 'operator.indexing': attribute must be a boolean")
+    errorOf(linkageRuleJson("filter" -> Json.obj("limit" -> "5"))) should include ("At 'filter.limit': attribute must be a number")
+    errorOf(linkageRuleJson("excludeSelfReferences" -> "true")) should include ("At 'excludeSelfReferences': attribute must be a boolean")
+  }
+
+  it should "reject an unknown operator type and a parameter that the plugin does not have" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    val aggregation = Json.obj(TYPE -> "Aggregation", ID -> "aggregate", "weight" -> 1, "aggregator" -> "min", "inputs" -> Json.arr(comparisonJson()))
+    JsonSerialization.fromJson[LinkageRule](linkageRuleJson("operator" -> (aggregation + ("parameters" -> Json.obj())))).operator.map(_.id.toString) shouldBe Some("aggregate")
+
+    val unknownType = the[BadUserInputException] thrownBy JsonSerialization.fromJson[LinkageRule](linkageRuleJson("operator" -> comparisonJson(TYPE -> "comparison")))
+    unknownType.getMessage should include ("At 'operator.type': unknown operator type 'comparison'. Expected one of: Comparison, Aggregation")
+
+    // The editor kept the weight and the threshold in the parameters as well
+    def errorOf(operator: JsObject): ValidationError = {
+      (the[ValidationException] thrownBy JsonSerialization.fromJson[LinkageRule](linkageRuleJson("operator" -> operator))).errors.head
+    }
+    val metricError = errorOf(comparisonJson("parameters" -> Json.obj("threshold" -> "0.5")))
+    metricError.id shouldBe Some(Identifier("compare"))
+    metricError.message should include ("threshold")
+    val aggregatorError = errorOf(aggregation + ("parameters" -> Json.obj("weight" -> "1")))
+    aggregatorError.id shouldBe Some(Identifier("aggregate"))
+    aggregatorError.message should include ("weight")
+  }
+
+  "Operator tree JSON" should "report a failing transformer and an invalid path with the operator id" in {
+
     implicit val readContext: ReadContext = TestReadContext()
     def errorOf(operator: JsObject): ValidationError = {
       (the[ValidationException] thrownBy JsonSerialization.fromJson[TransformRule](complexRuleJson(operator))).errors.head

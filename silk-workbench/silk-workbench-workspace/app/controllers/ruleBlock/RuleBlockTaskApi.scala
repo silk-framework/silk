@@ -15,6 +15,7 @@ import org.silkframework.runtime.plugin.PluginContext
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext}
 import org.silkframework.runtime.validation.ValidationException
 import org.silkframework.serialization.json.JsonSerializers.RuleBlockContentJsonFormat
+import org.silkframework.serialization.json.RuleBlockModelDto
 import org.silkframework.serialization.json.LinkingSerializers.ValueJsonFormat
 import org.silkframework.util.Identifier
 import org.silkframework.workbench.utils.ErrorResult
@@ -93,7 +94,7 @@ class RuleBlockTaskApi @Inject()() extends InjectedController with UserContextAc
   )
   @RequestBody(
     required = true,
-    content = Array(new Content(mediaType = "application/json"))
+    content = Array(new Content(mediaType = "application/json", schema = new Schema(implementation = classOf[RuleBlockModelDto])))
   )
   def putRuleBlockModel(@Parameter(
                           name = "projectId",

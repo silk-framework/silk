@@ -22,6 +22,7 @@ object WorkflowSerializers {
 
     override def read(value: JsValue)(implicit readContext: ReadContext): Workflow = {
       val parameterObject = objectValue(value, PARAMETERS)
+      requireKnownAttributes(parameterObject, Set(OPERATORS, DATASETS, UI_ANNOTATIONS, REPLACEABLE_INPUTS, REPLACEABLE_OUTPUTS), "workflow parameters")
       // Use createNormalized to drop stale replaceable dataset IDs, e.g. sent by clients that did not clean them up on dataset removal
       Workflow.createNormalized(
         operators =  WorkflowOperatorsParameter(
@@ -89,9 +90,12 @@ object WorkflowSerializers {
   private final val ERROR_OUTPUTS = "errorOutputs"
   private final val ID = "id"
 
+  private val datasetAttributes = Set(POSX, POSY, TASK, INPUTS, OUTPUTS, ID, CONFIG_INPUTS, DEPENDENCY_INPUTS)
+
   implicit object WorkflowOperatorJsonFormat extends JsonFormat[WorkflowOperator] with WorkflowNodeFormatTrait {
 
     override def read(value: JsValue)(implicit readContext: ReadContext): WorkflowOperator = {
+      requireKnownAttributes(value, datasetAttributes + ERROR_OUTPUTS, "workflow operator")
       WorkflowOperator(
         inputs = inputs(value),
         task = task(value),
@@ -121,6 +125,7 @@ object WorkflowSerializers {
 
   implicit object WorkflowDatasetJsonFormat extends JsonFormat[WorkflowDataset] with WorkflowNodeFormatTrait {
     override def read(value: JsValue)(implicit readContext: ReadContext): WorkflowDataset = {
+      requireKnownAttributes(value, datasetAttributes, "workflow dataset")
       WorkflowDataset(
         inputs = inputs(value),
         task = task(value),

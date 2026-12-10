@@ -6,10 +6,12 @@ import org.silkframework.config._
 import org.silkframework.dataset._
 import org.silkframework.entity.paths.UntypedPath
 import org.silkframework.rule._
-import org.silkframework.rule.input.{PathInput, TransformInput}
+import org.silkframework.rule.input.{Input, PathInput, TransformInput}
+import org.silkframework.rule.plugins.aggegrator.MinimumAggregator
+import org.silkframework.rule.plugins.distance.characterbased.LevenshteinDistance
 import org.silkframework.rule.plugins.distance.equality.EqualityMetric
 import org.silkframework.rule.plugins.transformer.value.ConstantTransformer
-import org.silkframework.rule.similarity.Comparison
+import org.silkframework.rule.similarity.{Aggregation, Comparison}
 import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.plugin.annotations.Plugin
 import org.silkframework.runtime.plugin.{ClassPluginDescription, PluginRegistry}
@@ -108,8 +110,7 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
         TEMPLATES -> Json.obj("param1" -> "{{execution.param1Value}}")
       )
     )
-    checkFixture("dataset-templates-execution-variables", JsonSerialization.fromJson[Task[TaskSpec]](seedJson),
-      lenient = Set("executionVariables"))
+    checkFixture("dataset-templates-execution-variables", JsonSerialization.fromJson[Task[TaskSpec]](seedJson))
   }
 
   private def transformTask = PlainTask[TaskSpec]("transformTask", TransformSpec(
@@ -146,7 +147,7 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
     val actual = format.write(transformTask)
     // What the format options add is written only
     compareWithFixture("transform-all-options", actual,
-      lenient = Set(taskEnvelope, "properties", "relations", "schemata", "schemata.input", "schemata.output"))(GenericTaskJsonFormat.read)
+      lenient = Set("properties", "relations", "schemata", "schemata.input", "schemata.output"))(GenericTaskJsonFormat.read)
     // Canonical JSON must survive a read -> write round trip unchanged.
     format.write(format.read(actual)) shouldBe actual
   }
@@ -155,19 +156,29 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
     val spec = LinkSpec(
       source = DatasetSelection("sourceDataset", Uri("urn:type:Person")),
       target = DatasetSelection("targetDataset", Uri("urn:type:Person")),
-      rule = LinkageRule(operator = Some(Comparison(
-        id = "labelComparison",
-        threshold = 0.1,
-        metric = EqualityMetric(),
-        inputs = DPair[org.silkframework.rule.input.Input](
-          PathInput("sourceLabel", UntypedPath("label")),
-          PathInput("targetLabel", UntypedPath("label"))
+      rule = LinkageRule(operator = Some(Aggregation(
+        id = "minimum",
+        weight = 2,
+        aggregator = MinimumAggregator(),
+        operators = Seq(
+          Comparison(
+            id = "labelComparison",
+            threshold = 0.1,
+            metric = EqualityMetric(),
+            inputs = DPair[Input](PathInput("sourceLabel", UntypedPath("label")), PathInput("targetLabel", UntypedPath("label")))
+          ),
+          Comparison(
+            id = "nameComparison",
+            weight = 3,
+            threshold = 2.0,
+            indexing = false,
+            metric = LevenshteinDistance(qGramsSize = 3),
+            inputs = DPair[Input](PathInput("sourceName", UntypedPath("name")), PathInput("targetName", UntypedPath("name")))
+          )
         )
       )))
     )
-    val rule = "data.parameters.rule"
-    checkFixture("linking", PlainTask[TaskSpec]("linkingTask", spec, metaData),
-      lenient = Set("data.parameters.referenceLinks", rule, s"$rule.filter", s"$rule.operator", s"$rule.operator.parameters"))
+    checkFixture("linking", PlainTask[TaskSpec]("linkingTask", spec, metaData))
   }
 
   it should "stay stable for workflow tasks" in {
@@ -175,8 +186,7 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
       replaceableInputs = Seq(WorkflowTest.DS_A1),
       replaceableOutputs = Seq(WorkflowTest.OUTPUT)
     )
-    checkFixture("workflow", PlainTask[TaskSpec]("workflowTask", workflow, metaData),
-      lenient = Set("data.parameters", "data.parameters.operators", "data.parameters.datasets"))
+    checkFixture("workflow", PlainTask[TaskSpec]("workflowTask", workflow, metaData))
   }
 
   it should "stay stable for custom tasks" in {
@@ -222,9 +232,7 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
         uiAnnotations = UiAnnotations(Seq(stickyNote))
       )
     )
-    val model = "data.parameters.ruleBlockModel"
-    checkFixture("rule-block", PlainTask[TaskSpec]("ruleBlockTask", spec, metaData),
-      lenient = Set(s"$model.ports", s"$model.inputExamples", s"$model.inputExamples.inputs"))
+    checkFixture("rule-block", PlainTask[TaskSpec]("ruleBlockTask", spec, metaData))
   }
 
   it should "reject task JSON without a data object" in {
@@ -291,6 +299,23 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
       JsonSerialization.fromJson[Task[TaskSpec]](json)
     }
     ex.getMessage should include("parameters")
+  }
+
+  it should "reject an unknown attribute at the root" in {
+    // The project JSON spells it 'metaData'
+    val ex = the[BadUserInputException] thrownBy {
+      JsonSerialization.fromJson[Task[TaskSpec]](datasetJson() ++ Json.obj("metaData" -> Json.obj("label" -> "Label")))
+    }
+    ex.getMessage shouldBe "The task JSON is invalid. unknown attribute(s): metaData. Valid attributes are: " +
+      "data, executionVariables, id, metadata, project, properties, relations, schemata, taskType."
+  }
+
+  it should "reject a task type at the root that differs from the one of the task data" in {
+    JsonSerialization.fromJson[Task[TaskSpec]](datasetJson() ++ Json.obj(TASKTYPE -> TASK_TYPE_DATASET)).id.toString shouldBe "someDataset"
+    val ex = the[BadUserInputException] thrownBy {
+      JsonSerialization.fromJson[Task[TaskSpec]](datasetJson() ++ Json.obj(TASKTYPE -> TASK_TYPE_TRANSFORM))
+    }
+    ex.getMessage shouldBe "The task JSON is invalid. At 'taskType': must be 'Dataset' as in 'data.taskType', but is 'Transform'"
   }
 
   it should "reject an unknown attribute in the task data" in {
@@ -381,20 +406,12 @@ class TaskJsonFormatRegressionTest extends AnyFlatSpec with Matchers with Config
     ) ++ JsObject(envelopeFields)
   }
 
-  /** The root of the task JSON ignores unknown attributes by decision, see [[TaskDto.taskDtoReads]]. */
-  private val taskEnvelope = ""
-
-  /**
-    * Serializes the task, compares it against the committed fixture and checks read/write round-trip stability.
-    *
-    * @param lenient The objects of the task data that still accept unknown attributes, see [[JsonFixtureComparison]].
-    */
+  /** Serializes the task, compares it against the committed fixture and checks read/write round-trip stability. */
   private def checkFixture(name: String,
                            task: Task[TaskSpec],
-                           lenient: Set[String] = Set.empty,
                            context: WriteContext[JsValue] = TestWriteContext[JsValue]()): Unit = {
     val actual = GenericTaskJsonFormat.write(task)(context)
-    compareWithFixture(name, actual, lenient + taskEnvelope)(GenericTaskJsonFormat.read)
+    compareWithFixture(name, actual)(GenericTaskJsonFormat.read)
     // Canonical JSON must survive a read -> write round trip unchanged.
     val roundTrip = GenericTaskJsonFormat.write(GenericTaskJsonFormat.read(actual))(context)
     roundTrip shouldBe actual

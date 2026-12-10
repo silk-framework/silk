@@ -27,11 +27,11 @@
         } ],
         "inputExamples" : [ {
           "id" : "example-1",
+          "label" : "Primary example",
           "inputs" : {
             "firstInput" : [ "value 1", "value 2" ],
             "secondInput" : [ "fallback" ]
-          },
-          "label" : "Primary example"
+          }
         } ],
         "operatorTree" : {
           "type" : "transformInput",

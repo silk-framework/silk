@@ -16,15 +16,15 @@ import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.templating.{TemplateVariables, TemplateVariablesParameter}
 import org.silkframework.runtime.plugin._
 import org.silkframework.runtime.serialization.{ReadContext, Serialization, WriteContext}
-import org.silkframework.runtime.validation.{BadUserInputException, TaskValidationException, ValidationException}
+import org.silkframework.runtime.validation.{BadUserInputException, ValidationException}
 import org.silkframework.serialization.json.EntitySerializers.EntitySchemaJsonFormat
 import org.silkframework.serialization.json.InputJsonSerializer._
 import org.silkframework.serialization.json.JsonHelpers._
 import org.silkframework.serialization.json.JsonSerializers._
 import org.silkframework.serialization.json.LinkingSerializers._
 import org.silkframework.serialization.json.MetaDataSerializers._
-import org.silkframework.serialization.json.PluginSerializers.{ParameterValuesJsonFormat, PluginJsonFormat}
-import org.silkframework.util.{DPair, Identifier, IdentifierUtils, Uri}
+import org.silkframework.serialization.json.PluginSerializers.PluginJsonFormat
+import org.silkframework.util.{Identifier, IdentifierUtils, Uri}
 import org.silkframework.workspace.activity.transform.{CachedEntitySchemata, VocabularyCacheValue}
 import org.silkframework.workspace.annotation.UiAnnotations
 import org.silkframework.workspace.{LoadedTask, TaskLoadingError}
@@ -32,7 +32,6 @@ import play.api.libs.json._
 
 import scala.reflect.ClassTag
 import scala.util.control.NonFatal
-import scala.util.{Failure, Try}
 
 object InputJsonSerializer {
   final val PATH_INPUT: String ="pathInput"
@@ -281,157 +280,9 @@ object JsonSerializers {
     }
   }
 
-  implicit object ComparisonJsonFormat extends JsonFormat[Comparison] {
-    final val WEIGHT = "weight"
-    final val THRESHOLD = "threshold"
-    final val INDEXING = "indexing"
-    final val METRIC = "metric"
-    final val SOURCEINPUT = "sourceInput"
-    final val TARGETINPUT = "targetInput"
-    final val COMPARISON_TYPE = "Comparison"
-
-    override def typeNames: Set[String] = Set(COMPARISON_TYPE)
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): Comparison = {
-      val metricPluginId = stringValue(value, METRIC)
-      val metric = DistanceMeasure(PluginBackwardCompatibility.distanceMeasureIdMapping.getOrElse(metricPluginId, metricPluginId), ParameterValuesJsonFormat.read(value))
-
-      Comparison(
-        id = identifier(value, "comparison"),
-        weight = numberValue(value, WEIGHT).intValue,
-        threshold = numberValueOption(value, THRESHOLD).map(_.doubleValue).getOrElse(0.0),
-        indexing = booleanValue(value, INDEXING),
-        metric = metric,
-        inputs =
-          DPair(
-            fromJson[Input](mustBeDefined(value, SOURCEINPUT)),
-            fromJson[Input](mustBeDefined(value, TARGETINPUT))
-          )
-      )
-    }
-
-    override def write(value: Comparison)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        ID -> value.id.toString,
-        TYPE -> COMPARISON_TYPE,
-        WEIGHT -> value.weight,
-        THRESHOLD -> value.threshold,
-        INDEXING -> value.indexing,
-        METRIC -> value.metric.pluginSpec.id.toString,
-        SOURCEINPUT -> toJson(value.inputs.source),
-        TARGETINPUT -> toJson(value.inputs.target)
-      ) ++ ParameterValuesJsonFormat.write(value.metric.parameters)
-    }
-  }
-
-  implicit object AggregationJsonFormat extends JsonFormat[Aggregation] {
-    final val REQUIRED = "required"
-    final val WEIGHT = "weight"
-    final val AGGREGATOR = "aggregator"
-    final val OPERATORS = "inputs"
-    final val AGGREGATION_TYPE = "Aggregation"
-
-    override def typeNames: Set[String] = Set(AGGREGATION_TYPE)
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): Aggregation = {
-      val aggregator = Aggregator(stringValue(value, AGGREGATOR), ParameterValuesJsonFormat.read(value))
-      val inputs = mustBeJsArray(mustBeDefined(value, OPERATORS)) { jsArray =>
-        jsArray.value.map(fromJson[SimilarityOperator](_)(SimilarityOperatorJsonFormat, readContext))
-      }
-
-      Aggregation(
-        id = identifier(value, "aggregation"),
-        weight = numberValue(value, WEIGHT).intValue,
-        aggregator = aggregator,
-        operators = inputs.toIndexedSeq
-      )
-    }
-
-    override def write(value: Aggregation)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        ID -> value.id.toString,
-        TYPE -> AGGREGATION_TYPE,
-        WEIGHT -> value.weight,
-        AGGREGATOR -> value.aggregator.pluginSpec.id.toString,
-        OPERATORS -> value.operators.map(toJson(_))
-      ) ++ ParameterValuesJsonFormat.write(value.aggregator.parameters)
-    }
-  }
-
-  implicit object SimilarityOperatorJsonFormat extends JsonFormat[SimilarityOperator] {
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): SimilarityOperator = {
-      stringValue(value, TYPE) match {
-        case ComparisonJsonFormat.COMPARISON_TYPE =>
-          ComparisonJsonFormat.read(value)
-        case AggregationJsonFormat.AGGREGATION_TYPE =>
-          AggregationJsonFormat.read(value)
-        case typeName =>
-          throw JsonParseException(s"Invalid type name $typeName")
-      }
-    }
-
-    override def write(value: SimilarityOperator)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      value match {
-        case comparison: Comparison => toJson(comparison)
-        case aggregation: Aggregation => toJson(aggregation)
-      }
-    }
-  }
-
-  implicit object LinkFilterJsonFormat extends JsonFormat[LinkFilter] {
-    final val LIMIT = "limit"
-    final val THRESHOLD = "threshold"
-    final val UNAMBIGUOUS = "unambiguous"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): LinkFilter = {
-      LinkFilter(
-        limit = numberValueOption(value, LIMIT).map(_.intValue),
-        unambiguous = booleanValueOption(value, UNAMBIGUOUS)
-      )
-    }
-
-    override def write(value: LinkFilter)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        LIMIT -> value.limit.map(JsNumber(_)),
-        UNAMBIGUOUS -> value.unambiguous.map(JsBoolean)
-      )
-    }
-  }
-
-
-  implicit object LinkageRuleJsonFormat extends JsonFormat[LinkageRule] {
-    final val OPERATOR = "operator"
-    final val FILTER = "filter"
-    final val LINKTYPE = "linkType"
-    final val INVERSELINKTYPE = "inverseLinkType"
-    final val EXCLUDE_SELF_REFERENCES = "excludeSelfReferences"
-    final val UI_ANNOTATIONS = "uiAnnotations"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): LinkageRule = {
-      LinkageRule(
-        operator = optionalValue(value, OPERATOR).map(fromJson[SimilarityOperator]),
-        filter = fromJson[LinkFilter](mustBeDefined(value, FILTER)),
-        linkType = fromJson[Uri](mustBeDefined(value, LINKTYPE)),
-        inverseLinkType = optionalValue(value, INVERSELINKTYPE).map(fromJson[Uri](_)),
-        excludeSelfReferences = booleanValueOption(value, EXCLUDE_SELF_REFERENCES).getOrElse(false),
-        layout = optionalValue(value, LAYOUT).map(fromJson[RuleLayout]).getOrElse(RuleLayout()),
-        uiAnnotations = optionalValue(value, UI_ANNOTATIONS).map(fromJson[UiAnnotations]).getOrElse(UiAnnotations())
-      )
-    }
-
-    override def write(value: LinkageRule)(implicit writeContext: WriteContext[JsValue]): JsObject = {
-      Json.obj(
-        OPERATOR -> value.operator.map(toJson(_)),
-        FILTER -> toJson(value.filter),
-        LINKTYPE -> toJson(value.linkType),
-        INVERSELINKTYPE -> toJsonOpt(value.inverseLinkType),
-        EXCLUDE_SELF_REFERENCES -> value.excludeSelfReferences,
-        LAYOUT -> toJson(value.layout),
-        UI_ANNOTATIONS -> toJson(value.uiAnnotations)
-      )
-    }
-  }
+  // Linkage rules: the structure and the conversion are found in the DTO companions.
+  implicit object SimilarityOperatorJsonFormat extends DtoJsonFormat[SimilarityOperator, SimilarityOperatorDto](SimilarityOperatorDto)
+  implicit object LinkageRuleJsonFormat extends DtoJsonFormat[LinkageRule, LinkageRuleDto](LinkageRuleDto)
 
   implicit object LinkSpecJsonFormat extends JsonFormat[LinkSpec] {
     final val SOURCE = "source"
@@ -464,114 +315,8 @@ object JsonSerializers {
     }
   }
 
-  implicit object RuleBlockPortJsonFormat extends JsonFormat[RuleBlockPort] {
-    final val LABEL = "label"
-    final val DESCRIPTION = "description"
-    final val DISPLAY_ORDER = "displayOrder"
-    final val DEPRECATED = "deprecated"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): RuleBlockPort = {
-      val portId = stringValueOption(value, ID).map(Identifier.apply).getOrElse(Operator.generateId)
-      val label = stringValueOption(value, LABEL).filter(_.nonEmpty)
-      val displayOrder = numberValueOption(value, DISPLAY_ORDER).map(_.intValue)
-      val missing = Seq(LABEL -> label, DISPLAY_ORDER -> displayOrder).collect { case (field, None) => s"'$field'" }
-      if(missing.nonEmpty) {
-        val fields = if(missing.size > 1) "fields" else "field"
-        throw new TaskValidationException(s"Rule block port '$portId' is missing required $fields ${missing.mkString(", ")} in JSON.")
-      }
-      RuleBlockPort(
-        id = portId,
-        label = label.get,
-        description = stringValueOption(value, DESCRIPTION).getOrElse(""),
-        displayOrder = displayOrder.get,
-        deprecated = booleanValueOption(value, DEPRECATED).getOrElse(false)
-      )
-    }
-
-    override def write(value: RuleBlockPort)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        ID -> value.id.toString,
-        LABEL -> value.label,
-        DESCRIPTION -> value.description,
-        DISPLAY_ORDER -> value.displayOrder,
-        DEPRECATED -> value.deprecated
-      )
-    }
-  }
-
-  implicit object RuleBlockInputExampleJsonFormat extends JsonFormat[RuleBlockInputExample] {
-    final val LABEL = "label"
-    final val INPUTS = "inputs"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): RuleBlockInputExample = {
-      val inputs = optionalValue(value, INPUTS)
-        .map(objectValue => mustBeJsObject(objectValue) { jsObject =>
-          jsObject.fields.map { case (portId, jsValues) =>
-            Identifier(portId) -> mustBeJsArray(jsValues)(_.value.map(_.as[String]).toSeq)
-          }.toMap
-        })
-        .getOrElse(Map.empty[Identifier, Seq[String]])
-      RuleBlockInputExample(
-        id = stringValueOption(value, ID).map(Identifier.apply).getOrElse(Operator.generateId),
-        label = stringValueOption(value, LABEL).filter(_.nonEmpty),
-        inputs = inputs
-      )
-    }
-
-    override def write(value: RuleBlockInputExample)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        ID -> value.id.toString,
-        INPUTS -> JsObject(value.inputs.toSeq.sortBy(_._1.toString).map { case (portId, values) =>
-          portId.toString -> JsArray(values.map(JsString))
-        })
-      ) ++ value.label.filter(_.nonEmpty).map(label => Json.obj(LABEL -> label)).getOrElse(Json.obj())
-    }
-  }
-
-  implicit object RuleBlockContentJsonFormat extends JsonFormat[RuleBlockModel] {
-    final val PORTS = "ports"
-    final val INPUT_EXAMPLES = "inputExamples"
-    final val OPERATOR_TREE = "operatorTree"
-
-    override def read(value: JsValue)(implicit readContext: ReadContext): RuleBlockModel = {
-      requireKnownAttributes(value, Set(PORTS, INPUT_EXAMPLES, OPERATOR_TREE, LAYOUT, UI_ANNOTATIONS), "rule block model")
-      RuleBlockModel(
-        ports = arrayValueOption(value, PORTS)
-          .map(array => readAllPorts(array.value.toIndexedSeq))
-          .getOrElse(IndexedSeq.empty[RuleBlockPort]),
-        inputExamples = arrayValueOption(value, INPUT_EXAMPLES)
-          .map(_.value.map(fromJson[RuleBlockInputExample]).toIndexedSeq)
-          .getOrElse(IndexedSeq.empty[RuleBlockInputExample]),
-        operator = optionalValue(value, OPERATOR_TREE).map(fromJson[Input]),
-        layout = optionalValue(value, LAYOUT).map(fromJson[RuleLayout]).getOrElse(RuleLayout()),
-        uiAnnotations = optionalValue(value, UI_ANNOTATIONS).map(fromJson[UiAnnotations]).getOrElse(UiAnnotations())
-      )
-    }
-
-    /** Reads every port, reporting the problems of all of them at once instead of one per round trip.
-      * Only validation failures are aggregated; any other failure (a parse error, a crash) keeps its type. */
-    private def readAllPorts(ports: IndexedSeq[JsValue])(implicit readContext: ReadContext): IndexedSeq[RuleBlockPort] = {
-      val results = ports.map(port => Try(fromJson[RuleBlockPort](port)))
-      results.collectFirst {
-        case Failure(ex) if !ex.isInstanceOf[TaskValidationException] && !ex.isInstanceOf[ValidationException] => ex
-      }.foreach(ex => throw ex)
-      val errors = results.collect { case Failure(ex) => Option(ex.getMessage).filter(_.nonEmpty).getOrElse(ex.toString) }
-      if(errors.nonEmpty) {
-        throw new TaskValidationException(errors.mkString(" "))
-      }
-      results.map(_.get)
-    }
-
-    override def write(value: RuleBlockModel)(implicit writeContext: WriteContext[JsValue]): JsValue = {
-      Json.obj(
-        PORTS -> JsArray(value.ports.map(toJson[RuleBlockPort])),
-        INPUT_EXAMPLES -> JsArray(value.inputExamples.map(toJson[RuleBlockInputExample])),
-        OPERATOR_TREE -> toJsonOpt(value.operator),
-        LAYOUT -> toJson(value.layout),
-        UI_ANNOTATIONS -> toJson(value.uiAnnotations)
-      )
-    }
-  }
+  // Rule block model: the structure and the conversion are found in the DTO companions.
+  implicit object RuleBlockContentJsonFormat extends DtoJsonFormat[RuleBlockModel, RuleBlockModelDto](RuleBlockModelDto)
 
   implicit object RuleBlockInspectionSnapshotJsonFormat extends WriteOnlyJsonFormat[RuleBlockInspectionSnapshot] {
     final val PORTS = "ports"
@@ -579,7 +324,7 @@ object JsonSerializers {
 
     override def write(value: RuleBlockInspectionSnapshot)(implicit writeContext: WriteContext[JsValue]): JsValue = {
       Json.obj(
-        PORTS -> JsArray(value.ports.map(toJson[RuleBlockPort])),
+        PORTS -> value.ports.map(RuleBlockPortDto.write),
         OPERATOR_TREE -> toJsonOpt(value.operatorTree),
         LAYOUT -> toJson(value.layout),
         UI_ANNOTATIONS -> toJson(value.uiAnnotations)

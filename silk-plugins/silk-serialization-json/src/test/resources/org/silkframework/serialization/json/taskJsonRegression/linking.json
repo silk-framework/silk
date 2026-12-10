@@ -24,30 +24,55 @@
       "linkLimit" : "1000000",
       "rule" : {
         "operator" : {
-          "id" : "labelComparison",
-          "type" : "Comparison",
-          "weight" : 1,
-          "threshold" : 0.1,
-          "indexing" : true,
-          "metric" : "equality",
-          "sourceInput" : {
-            "type" : "pathInput",
-            "id" : "sourceLabel",
-            "path" : "label"
-          },
-          "targetInput" : {
-            "type" : "pathInput",
-            "id" : "targetLabel",
-            "path" : "label"
-          },
+          "type" : "Aggregation",
+          "id" : "minimum",
+          "weight" : 2,
+          "aggregator" : "min",
+          "inputs" : [ {
+            "type" : "Comparison",
+            "id" : "labelComparison",
+            "weight" : 1,
+            "threshold" : 0.1,
+            "indexing" : true,
+            "metric" : "equality",
+            "sourceInput" : {
+              "type" : "pathInput",
+              "id" : "sourceLabel",
+              "path" : "label"
+            },
+            "targetInput" : {
+              "type" : "pathInput",
+              "id" : "targetLabel",
+              "path" : "label"
+            },
+            "parameters" : { }
+          }, {
+            "type" : "Comparison",
+            "id" : "nameComparison",
+            "weight" : 3,
+            "threshold" : 2,
+            "indexing" : false,
+            "metric" : "levenshteinDistance",
+            "sourceInput" : {
+              "type" : "pathInput",
+              "id" : "sourceName",
+              "path" : "name"
+            },
+            "targetInput" : {
+              "type" : "pathInput",
+              "id" : "targetName",
+              "path" : "name"
+            },
+            "parameters" : {
+              "qGramsSize" : "3",
+              "minChar" : "0",
+              "maxChar" : "z"
+            }
+          } ],
           "parameters" : { }
         },
-        "filter" : {
-          "limit" : null,
-          "unambiguous" : null
-        },
+        "filter" : { },
         "linkType" : "http://www.w3.org/2002/07/owl#sameAs",
-        "inverseLinkType" : null,
         "excludeSelfReferences" : false,
         "layout" : {
           "nodePositions" : { }

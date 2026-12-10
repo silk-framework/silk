@@ -45,7 +45,7 @@ case class TaskDto(@Schema(
                    ))
                    executionVariables: Option[Seq[TemplateVariableJson]],
                    @Schema(
-                     description = "The task type. Duplicated from 'data.taskType' for convenience. Ignored on requests.",
+                     description = "The task type. Duplicated from 'data.taskType' for convenience. Ignored on requests, but must not differ from 'data.taskType'.",
                      requiredMode = RequiredMode.NOT_REQUIRED,
                      accessMode = AccessMode.READ_ONLY,
                      implementation = classOf[String]
@@ -84,29 +84,36 @@ object TaskDto {
   implicit val taskDtoWrites: OWrites[TaskDto] = Json.writes[TaskDto]
 
   /**
-    * Strict reads of the canonical task JSON envelope. Response-only fields ('project',
-    * top-level 'taskType', 'properties', 'relations', 'schemata') and unknown fields are
-    * ignored, but not inside 'metadata', where an unknown field is rejected. An absent or
-    * empty id is represented as an empty string; the caller generates the id from the label
-    * in that case.
+    * Strict reads of the canonical task JSON. The response-only attributes ('project', 'taskType',
+    * 'properties', 'relations', 'schemata') are accepted and ignored, so that a fetched task can be
+    * sent back. An absent or empty id is read as an empty string, the caller generates it from the label.
     */
-  implicit val taskDtoReads: Reads[TaskDto] = (
+  implicit val taskDtoReads: Reads[TaskDto] = JsonHelpers.strictReads((
     (__ \ JsonSerializers.ID).readNullable[String] and
     (__ \ JsonSerializers.METADATA).readNullable[MetaDataPlain](MetaDataSerializers.strictMetaDataReads) and
     (__ \ JsonSerializers.TaskJsonFormat.EXECUTION_VARIABLES).readNullable[Seq[TemplateVariableJson]] and
+    (__ \ JsonSerializers.TASKTYPE).readNullable[String] and
     (__ \ JsonSerializers.DATA).read[TaskDataDto]
-  ) { (id, metadata, executionVariables, data) =>
+  ) { (id, metadata, executionVariables, taskType, data) =>
     TaskDto(
       id = id.map(_.trim).filter(_.nonEmpty).getOrElse(""),
       project = None,
       metadata = metadata,
       executionVariables = executionVariables,
-      taskType = data.taskType,
+      taskType = taskType,
       data = Some(data),
       properties = None,
       relations = None,
       schemata = None
     )
+  }).flatMap { dto =>
+    // Would be ignored otherwise
+    (dto.taskType, dto.data.flatMap(_.taskType)) match {
+      case (Some(taskType), Some(dataTaskType)) if taskType != dataTaskType =>
+        JsonHelpers.failAt(JsonSerializers.TASKTYPE, s"must be '$dataTaskType' as in '${JsonSerializers.DATA}.${JsonSerializers.TASKTYPE}', but is '$taskType'")
+      case (_, dataTaskType) =>
+        Reads.pure(dto.copy(taskType = dataTaskType))
+    }
   }
 
   /** Parses the canonical task JSON. A parse error names the JSON path. */

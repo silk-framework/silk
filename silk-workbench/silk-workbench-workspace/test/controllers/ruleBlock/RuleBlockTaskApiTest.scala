@@ -188,7 +188,7 @@ class RuleBlockTaskApiTest extends AnyFlatSpec
 
     val invalidOperator = putRuleBlockModel(taskId, Json.obj("operatorTree" -> Json.obj("type" -> "pathInput", "id" -> "path")))
     invalidOperator.status mustBe 400
-    invalidOperator.body must include ("At 'path': attribute is missing")
+    invalidOperator.body must include ("At 'operatorTree.path': attribute is missing")
 
     // Would replace the stored model with an empty one if unknown attributes were ignored
     val wrapped = putRuleBlockModel(taskId, Json.obj("ruleBlockModel" -> Json.obj("ports" -> Json.arr())))

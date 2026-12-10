@@ -25,7 +25,6 @@ class JsonPluginModule extends PluginModule {
       LinkSpecJsonFormat.getClass ::
       RuleBlockSpecJsonFormat.getClass ::
       RuleBlockContentJsonFormat.getClass ::
-      RuleBlockPortJsonFormat.getClass ::
       RuleBlockTaskJsonFormat.getClass ::
       TransformRuleJsonFormat.getClass ::
       MappingRulesJsonFormat.getClass ::
