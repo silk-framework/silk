@@ -166,7 +166,7 @@ class TaskApi @Inject() (accessMonitor: WorkbenchAccessMonitor) extends Injected
     ))
   @RequestBody(
     description = "The task properties to update. Uses the same JSON format as the task itself; all attributes are optional and " +
-      "only the sent JSON paths are updated.",
+      "only the sent JSON paths are updated. An object whose 'type' changes, such as a rule or an operator, is replaced as a whole.",
     required = true,
     content = Array(
       new Content(
@@ -206,7 +206,9 @@ class TaskApi @Inject() (accessMonitor: WorkbenchAccessMonitor) extends Injected
     val keptTemplates =
       if (patchData.keys.contains("templates")) Json.obj()
       else patchedParameters.foldLeft((currentData \ "templates").asOpt[JsObject].getOrElse(Json.obj()))(_ - _)
-    val updatedJson = (currentJson + ("data" -> (currentData + ("templates" -> keptTemplates)))).deepMerge(request.body.as[JsObject])
+    val mergedJson = mergePatch(currentJson + ("data" -> (currentData + ("templates" -> keptTemplates))), request.body.as[JsObject])
+    // The task type is not an attribute of the plugin, it stays if the patch changes the plugin
+    val updatedJson = mergedJson + ("data" -> (Json.obj(TASKTYPE -> (currentData \ TASKTYPE).as[JsValue]) ++ (mergedJson \ "data").as[JsObject]))
 
     // Update task
     implicit val readContext: ReadContext = ReadContext.fromProject(project)
@@ -218,6 +220,22 @@ class TaskApi @Inject() (accessMonitor: WorkbenchAccessMonitor) extends Injected
 
     accessMonitor.saveProjectTaskAccess(projectName, taskName)
     Ok
+  }
+
+  /** Merges a patch into the task JSON. An object whose type changes is replaced: the attributes of the old type are not valid for the new one. */
+  private def mergePatch(current: JsObject, patch: JsObject): JsObject = {
+    current ++ JsObject(patch.fields.map {
+      case (key, patchValue: JsObject) =>
+        current.value.get(key) match {
+          case Some(currentValue: JsObject) if !typeChanges(currentValue, patchValue) => key -> mergePatch(currentValue, patchValue)
+          case _ => key -> patchValue
+        }
+      case field => field
+    })
+  }
+
+  private def typeChanges(current: JsObject, patch: JsObject): Boolean = {
+    (current \ TYPE).asOpt[String].zip((patch \ TYPE).asOpt[String]).exists { case (currentType, patchType) => currentType != patchType }
   }
 
   @Operation(
