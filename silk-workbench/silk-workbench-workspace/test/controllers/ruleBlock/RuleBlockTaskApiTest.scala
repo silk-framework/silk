@@ -219,5 +219,10 @@ class RuleBlockTaskApiTest extends AnyFlatSpec
       "inputs" -> Json.arr(), "parameters" -> Json.obj(), "templates" -> Json.obj("value" -> "{{execution.prefix}}")))
     putRuleBlockModel(taskId, model).status mustBe 204
     project.task[RuleBlockSpec](taskId).data.operator.collect { case t: TransformInput => t.transformer } mustBe Some(ConstantTransformer("Hello"))
+
+    val evaluatePath = controllers.ruleBlock.routes.RuleBlockTaskApi.evaluateRuleBlock(projectId, taskId).url
+    val evaluated = checkResponse(client.url(s"$baseUrl$evaluatePath")
+      .post(model + ("inputExamples" -> Json.arr(Json.obj("id" -> "example", "inputs" -> Json.obj()))))).json
+    (evaluated \ 0 \ "values").as[Seq[String]] mustBe Seq("Hello")
   }
 }

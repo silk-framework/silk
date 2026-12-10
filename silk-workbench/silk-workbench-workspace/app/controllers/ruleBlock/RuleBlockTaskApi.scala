@@ -62,7 +62,7 @@ class RuleBlockTaskApi @Inject()() extends InjectedController with UserContextAc
                         taskId: String): Action[JsValue] = RequestUserContextAction(parse.json) { implicit request => implicit userContext =>
     val project = getProject(projectId)
     project.task[RuleBlockSpec](taskId)
-    implicit val readContext: ReadContext = ReadContext.fromProject(project)
+    implicit val readContext: ReadContext = SerializationUtils.taskUpdateReadContext(project, taskId)
     implicit val writeContext: WriteContext[JsValue] = WriteContext.fromProject[JsValue](project)
     implicit val pluginContext: PluginContext = PluginContext.fromProject(project)
 
