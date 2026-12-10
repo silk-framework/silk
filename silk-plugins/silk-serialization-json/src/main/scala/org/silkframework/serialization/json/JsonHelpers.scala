@@ -231,13 +231,30 @@ object JsonHelpers {
     classTag.runtimeClass.getDeclaredFields.map(_.getName).toSet
   }
 
-  /** Reads of a DTO of a fixed type: 'type' may be omitted, but must not name another type. */
-  private[json] def typedReads[T](typeName: String)(fields: Reads[T]): Reads[T] = {
+  /** Reads of a DTO of a fixed type: 'type' may be omitted, but must not name another type. Strict as [[strictReads]]. */
+  private[json] def typedReads[T: ClassTag](typeName: String)(fields: Reads[T]): Reads[T] = {
     val typeCheck = (__ \ JsonSerializers.TYPE).readNullable[String].flatMap {
       case Some(other) if other != typeName => failAt[Unit](JsonSerializers.TYPE, s"must be '$typeName', but is '$other'")
       case _ => Reads.pure(())
     }
-    typeCheck.flatMap(_ => fields)
+    rejectUnknownAttributes(attributesOf[T] + JsonSerializers.TYPE, s"Valid attributes of type '$typeName' are", typeCheck.flatMap(_ => fields))
+  }
+
+  /** Reads that reject the attributes that the DTO does not have. They would be dropped silently otherwise. */
+  private[json] def strictReads[T: ClassTag](fields: Reads[T]): Reads[T] = {
+    rejectUnknownAttributes(attributesOf[T], "Valid attributes are", fields)
+  }
+
+  private def rejectUnknownAttributes[T](validAttributes: Set[String], validLabel: String, fields: Reads[T]): Reads[T] = Reads {
+    case json: JsObject =>
+      val unknownAttributes = (json.keys.toSet -- validAttributes).toSeq.sorted
+      if(unknownAttributes.isEmpty) {
+        fields.reads(json)
+      } else {
+        JsError(s"unknown attribute(s): ${unknownAttributes.mkString(", ")}. $validLabel: ${validAttributes.toSeq.sorted.mkString(", ")}.")
+      }
+    case _ =>
+      JsError("error.expected.jsobject")
   }
 
   /** Writes the 'type' attribute in front of the other attributes. */

@@ -327,7 +327,6 @@ class TransformTaskApiTest extends TransformTaskApiTestBase {
         {
           "type": "complex",
           "id": "$insertedAfterRuleId",
-          "sourcePath": "/source:prop23",
           "operator": {
               "function": "lowerCase",
               "id": "directRule",
@@ -843,6 +842,20 @@ class TransformTaskApiTest extends TransformTaskApiTestBase {
     before.keys must contain("uriRule")
     jsonPutRequest(ruleUrl)("""{ "rules": { "uriRule": null } }""")
     (jsonGetRequest(ruleUrl) \ "rules").as[JsObject] mustBe before - "uriRule"
+  }
+
+  "Return 400 for an unknown attribute, in an update and in a new rule" in {
+    val ruleUrl = s"$baseUrl/transform/tasks/$project/$task/rule/directRule"
+    val before = jsonGetRequest(ruleUrl)
+    val update = Await.result(client.url(ruleUrl).put(Json.parse("""{ "targetProperty": "target:lastName" }""")), 100.seconds)
+    update.status mustBe 400
+    update.body must include ("unknown attribute(s): targetProperty. Valid attributes of type 'direct' are: id, inputId, mappingTarget, metadata, sourcePath, type.")
+    jsonGetRequest(ruleUrl) mustBe before
+
+    val newRule = """{ "type": "direct", "sourcePath": "source:name", "mappingTarget": { "uri": "target:name", "property": "target:name" } }"""
+    val append = Await.result(client.url(s"$baseUrl/transform/tasks/$project/$task/rule/root/rules").post(Json.parse(newRule)), 100.seconds)
+    append.status mustBe 400
+    append.body must include ("At 'mappingTarget': unknown attribute(s): property.")
   }
 
   "Delete mapping rule" in {

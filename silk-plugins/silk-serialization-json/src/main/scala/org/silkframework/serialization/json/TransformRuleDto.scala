@@ -8,10 +8,10 @@ import org.silkframework.rule._
 import org.silkframework.rule.util.UriPatternParser
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext}
 import org.silkframework.runtime.validation.ValidationException
-import org.silkframework.serialization.json.JsonHelpers.{attributesOf, failAt, identifier, silkPath, typedReads, typedWrites}
+import org.silkframework.serialization.json.JsonHelpers.{attributesOf, failAt, identifier, silkPath, strictReads, typedReads, typedWrites}
 import org.silkframework.serialization.json.JsonSerializers._
-import org.silkframework.serialization.json.MetaDataSerializers.{MetaDataPlain, metaDataFormat}
-import org.silkframework.serialization.json.TransformRuleDto.{MAPPING_TARGET, RULES, SOURCE_PATH, metaData, metaDataDto}
+import org.silkframework.serialization.json.MetaDataSerializers.{MetaDataPlain, metaDataFormat, strictMetaDataReads}
+import org.silkframework.serialization.json.TransformRuleDto.{MAPPING_TARGET, RULES, SOURCE_PATH, metaData, metaDataDto, metaDataReads}
 import org.silkframework.util.{Identifier, Uri}
 import org.silkframework.workspace.annotation.UiAnnotations
 import play.api.libs.functional.syntax._
@@ -123,6 +123,8 @@ object TransformRuleDto extends JsonCompanion[TransformRule, TransformRuleDto] {
     }
   }
 
+  private[json] val metaDataReads: Reads[Option[MetaDataPlain]] = (__ \ METADATA).readNullable(strictMetaDataReads)
+
   private[json] def metaData(dto: TransformRuleDto): MetaData = dto.metadata.map(_.toMetaData).getOrElse(MetaData.empty)
 
   private[json] def metaDataDto(rule: TransformRule): Option[MetaDataPlain] = Some(MetaDataPlain.fromMetaData(rule.metaData))
@@ -144,7 +146,7 @@ object RootRuleDto extends JsonCompanion[RootMappingRule, RootRuleDto] {
     (__ \ ID).readNullable[String] and
     (__ \ RULES).read[MappingRulesDto] and
     (__ \ MAPPING_TARGET).readNullable[MappingTargetDto] and
-    (__ \ METADATA).readNullable[MetaDataPlain]
+    metaDataReads
   )(RootRuleDto.apply _))
 
   lazy val writes: OWrites[RootRuleDto] = typedWrites(TransformRuleDto.ROOT)(Json.writes[RootRuleDto])
@@ -193,7 +195,7 @@ object ObjectRuleDto {
     (__ \ SOURCE_PATH).read[String] and
     (__ \ MAPPING_TARGET).readNullable[MappingTargetDto] and
     (__ \ RULES).read[MappingRulesDto] and
-    (__ \ METADATA).readNullable[MetaDataPlain]
+    metaDataReads
   )(ObjectRuleDto.apply _))
 
   implicit lazy val writes: OWrites[ObjectRuleDto] = typedWrites(TransformRuleDto.OBJECT)(Json.writes[ObjectRuleDto])
@@ -238,7 +240,7 @@ object DirectRuleDto {
     (__ \ ID).readNullable[String] and
     (__ \ SOURCE_PATH).read[String] and
     (__ \ MAPPING_TARGET).read[MappingTargetDto] and
-    (__ \ METADATA).readNullable[MetaDataPlain] and
+    metaDataReads and
     (__ \ INPUT_ID).readNullable[String]
   )(DirectRuleDto.apply _))
 
@@ -295,7 +297,7 @@ object ComplexRuleDto {
   implicit lazy val reads: Reads[ComplexRuleDto] = typedReads(TransformRuleDto.COMPLEX)((
     (__ \ ID).readNullable[String] and
     (__ \ OPERATOR).read[InputDto] and
-    (__ \ METADATA).readNullable[MetaDataPlain] and
+    metaDataReads and
     (__ \ LAYOUT).readNullable[RuleLayoutDto] and
     (__ \ UI_ANNOTATIONS).readNullable[UiAnnotationsDto] and
     targetReads
@@ -345,7 +347,7 @@ object TypeRuleDto {
   implicit lazy val reads: Reads[TypeRuleDto] = typedReads(TransformRuleDto.TYPE_RULE)((
     (__ \ ID).readNullable[String] and
     (__ \ TYPE_URI).read[String] and
-    (__ \ METADATA).readNullable[MetaDataPlain]
+    metaDataReads
   )(TypeRuleDto.apply _))
 
   implicit lazy val writes: OWrites[TypeRuleDto] = typedWrites(TransformRuleDto.TYPE_RULE)(Json.writes[TypeRuleDto])
@@ -415,7 +417,7 @@ object PatternUriRuleDto {
   implicit lazy val reads: Reads[PatternUriRuleDto] = typedReads(TransformRuleDto.PATTERN_URI)((
     (__ \ ID).readNullable[String] and
     (__ \ PATTERN).read[String] and
-    (__ \ METADATA).readNullable[MetaDataPlain]
+    metaDataReads
   )(PatternUriRuleDto.apply _))
 
   implicit lazy val writes: OWrites[PatternUriRuleDto] = typedWrites(TransformRuleDto.PATTERN_URI)(Json.writes[PatternUriRuleDto])
@@ -451,7 +453,7 @@ object ComplexUriRuleDto {
   implicit lazy val reads: Reads[ComplexUriRuleDto] = typedReads(TransformRuleDto.COMPLEX_URI)((
     (__ \ ID).readNullable[String] and
     (__ \ OPERATOR).read[InputDto] and
-    (__ \ METADATA).readNullable[MetaDataPlain] and
+    metaDataReads and
     (__ \ LAYOUT).readNullable[RuleLayoutDto] and
     (__ \ UI_ANNOTATIONS).readNullable[UiAnnotationsDto]
   )(ComplexUriRuleDto.apply _))
@@ -497,11 +499,11 @@ object MappingRulesDto extends JsonCompanion[MappingRules, MappingRulesDto] {
   final val PROPERTY_RULES = "propertyRules"
 
   // All three parts are optional: an omitted list is empty.
-  lazy val reads: Reads[MappingRulesDto] = (
+  lazy val reads: Reads[MappingRulesDto] = strictReads((
     (__ \ URI_RULE).readNullable[UriRuleDto] and
     (__ \ TYPE_RULES).readWithDefault(Seq.empty[TypeRuleDto]) and
     (__ \ PROPERTY_RULES).lazyReadNullable(Reads.seq(TransformRuleDto.reads)).map(_.getOrElse(Seq.empty))
-  )(MappingRulesDto.apply _)
+  )(MappingRulesDto.apply _))
 
   lazy val writes: OWrites[MappingRulesDto] = Json.writes[MappingRulesDto]
 
@@ -543,12 +545,12 @@ object MappingTargetDto extends JsonCompanion[MappingTarget, MappingTargetDto] {
   final val IS_BACKWARD_PROPERTY = "isBackwardProperty"
   final val IS_ATTRIBUTE = "isAttribute"
 
-  lazy val reads: Reads[MappingTargetDto] = (
+  lazy val reads: Reads[MappingTargetDto] = strictReads((
     (__ \ URI).read[String] and
     (__ \ VALUE_TYPE).readNullable[ValueTypeDto] and
     (__ \ IS_BACKWARD_PROPERTY).readWithDefault(false) and
     (__ \ IS_ATTRIBUTE).readWithDefault(false)
-  )(MappingTargetDto.apply _)
+  )(MappingTargetDto.apply _))
 
   lazy val writes: OWrites[MappingTargetDto] = Json.writes[MappingTargetDto]
 
@@ -601,7 +603,7 @@ object ValueTypeDto extends JsonCompanion[ValueType, ValueTypeDto] {
     }
   }
 
-  lazy val reads: Reads[ValueTypeDto] = (
+  lazy val reads: Reads[ValueTypeDto] = strictReads((
     (__ \ NODE_TYPE).read[String](nodeTypeReads) and
     (__ \ URI).readNullable[String] and
     (__ \ LANG).readNullable[String]
@@ -609,7 +611,7 @@ object ValueTypeDto extends JsonCompanion[ValueType, ValueTypeDto] {
     case ValueTypeDto(ValueType.CUSTOM_VALUE_TYPE_ID, None, _) => failAt(URI, "error.path.missing")
     case ValueTypeDto(ValueType.LANGUAGE_VALUE_TYPE_ID, _, None) => failAt(LANG, "error.path.missing")
     case dto => Reads.pure(dto)
-  }
+  })
 
   lazy val writes: OWrites[ValueTypeDto] = Json.writes[ValueTypeDto]
 

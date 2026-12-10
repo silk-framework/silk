@@ -6,7 +6,7 @@ import org.silkframework.rule.input._
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext}
 import org.silkframework.runtime.validation.ValidationException
 import org.silkframework.serialization.json.InputJsonSerializer._
-import org.silkframework.serialization.json.JsonHelpers.{failAt, silkPath, typedReads, typedWrites}
+import org.silkframework.serialization.json.JsonHelpers.{failAt, silkPath, strictReads, typedReads, typedWrites}
 import org.silkframework.serialization.json.JsonSerializers._
 import org.silkframework.serialization.json.PluginSerializers.ParameterValuesJsonFormat
 import org.silkframework.util.Identifier
@@ -223,10 +223,10 @@ object RuleBlockBindingDto {
   final val PORT_ID = "portId"
   final val INPUT = "input"
 
-  implicit lazy val reads: Reads[RuleBlockBindingDto] = (
+  implicit lazy val reads: Reads[RuleBlockBindingDto] = strictReads((
     (__ \ PORT_ID).read[String] and
     (__ \ INPUT).lazyRead(InputDto.reads)
-  )(RuleBlockBindingDto.apply _)
+  )(RuleBlockBindingDto.apply _))
 
   implicit lazy val writes: OWrites[RuleBlockBindingDto] = Json.writes[RuleBlockBindingDto]
 

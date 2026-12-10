@@ -617,8 +617,8 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
   it should "name a missing operator and an unknown rule type with their JSON path" in {
     implicit val readContext: ReadContext = ReadContext.empty
     val target = Json.obj(URI -> "https://ex.org/name")
-    for (ruleType <- Seq("complex", "complexUri")) {
-      val ex = the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](Json.obj(TYPE -> ruleType, ID -> "r", "mappingTarget" -> target))
+    for (rule <- Seq(Json.obj(TYPE -> "complex", ID -> "r", "mappingTarget" -> target), Json.obj(TYPE -> "complexUri", ID -> "r"))) {
+      val ex = the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](rule)
       ex.getMessage should include ("At 'operator': attribute is missing")
     }
     val unknown = the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](Json.obj(TYPE -> "Direct", ID -> "r"))
@@ -671,6 +671,32 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     (JsonSerialization.toJson[TransformRule](rule) \ "sourcePaths").as[Seq[String]] shouldBe Seq("name")
   }
 
+  it should "reject unknown attributes and name them with the valid ones" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(json: JsObject): String = {
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](json)).getMessage
+    }
+    val target = Json.obj(URI -> "urn:prop:name")
+    errorOf(directRuleJson(target) + ("targetProperty" -> JsString("urn:prop:other"))) shouldBe
+      "The mapping rule JSON is invalid. unknown attribute(s): targetProperty. " +
+        "Valid attributes of type 'direct' are: id, inputId, mappingTarget, metadata, sourcePath, type."
+    // An attribute of another rule type
+    errorOf(complexRuleJson(lowerCaseOperator) + ("sourcePath" -> JsString("name"))) should include (
+      "unknown attribute(s): sourcePath. Valid attributes of type 'complex' are: id, layout, mappingTarget, metadata, operator, sourcePaths, type, uiAnnotations.")
+    errorOf(directRuleJson(target + ("propertyUri" -> JsString("urn:prop:other")))) should include (
+      "At 'mappingTarget': unknown attribute(s): propertyUri. Valid attributes are: isAttribute, isBackwardProperty, uri, valueType.")
+    errorOf(directRuleJson(target + ("valueType" -> Json.obj("nodeType" -> "StringValueType", "language" -> "en")))) should include (
+      "At 'mappingTarget.valueType': unknown attribute(s): language. Valid attributes are: lang, nodeType, uri.")
+    errorOf(directRuleJson(target) + ("metadata" -> Json.obj("label" -> "Name", "comment" -> "A name"))) should include (
+      "At 'metadata': unknown attribute(s): comment.")
+    val objectRule = Json.obj(TYPE -> "object", ID -> "nested", "sourcePath" -> "nested")
+    errorOf(objectRule + ("rules" -> Json.obj("valueRules" -> JsArray()))) should include (
+      "At 'rules': unknown attribute(s): valueRules. Valid attributes are: propertyRules, typeRules, uriRule.")
+    val child = directRuleJson(target) + ("targetProperty" -> JsString("urn:prop:other"))
+    errorOf(objectRule + ("rules" -> Json.obj("propertyRules" -> Json.arr(child)))) should include (
+      "At 'rules.propertyRules[0]': unknown attribute(s): targetProperty.")
+  }
+
   private def complexRuleJson(operator: JsObject): JsObject = {
     Json.obj(TYPE -> "complex", ID -> "rule", "operator" -> operator, "mappingTarget" -> Json.obj(URI -> "urn:prop:name"))
   }
@@ -693,6 +719,37 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     val ruleBlock = Json.obj(TYPE -> "ruleBlockInput", ID -> "block", "ruleBlockId" -> "someBlock",
       "bindings" -> Json.arr(Json.obj("portId" -> "in", "input" -> pathWithoutPath)))
     errorOf(ruleBlock) should include ("At 'operator.bindings[0].input.path': attribute is missing")
+  }
+
+  private val pathWithFunction = Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name", "function" -> "lowerCase")
+
+  private val unknownFunction = "unknown attribute(s): function. Valid attributes of type 'pathInput' are: id, path, type."
+
+  it should "reject unknown attributes of an operator" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    def errorOf(operator: JsObject): String = {
+      (the[BadUserInputException] thrownBy JsonSerialization.fromJson[TransformRule](complexRuleJson(operator))).getMessage
+    }
+    errorOf(pathWithFunction) should include (s"At 'operator': $unknownFunction")
+    errorOf(transformJson("lowerCase", "inputs" -> Json.arr(pathWithFunction))) should include (s"At 'operator.inputs[0]': $unknownFunction")
+    errorOf(transformJson("lowerCase", "plugin" -> "lowerCase")) should include (
+      "At 'operator': unknown attribute(s): plugin. Valid attributes of type 'transformInput' are: function, id, inputs, parameters, templates, type.")
+    val binding = Json.obj("portId" -> "in", "port" -> "in", "input" -> Json.obj(TYPE -> "pathInput", ID -> "p", "path" -> "name"))
+    errorOf(Json.obj(TYPE -> "ruleBlockInput", ID -> "block", "ruleBlockId" -> "someBlock", "bindings" -> Json.arr(binding))) should include (
+      "At 'operator.bindings[0]': unknown attribute(s): port. Valid attributes are: input, portId.")
+  }
+
+  it should "reject unknown attributes of an operator in a linkage rule and in a rule block" in {
+    implicit val readContext: ReadContext = TestReadContext()
+    val comparison = Json.obj(TYPE -> "Comparison", ID -> "compare", "weight" -> 1, "threshold" -> 0.0, "indexing" -> true, "metric" -> "equality",
+      "sourceInput" -> pathWithFunction, "targetInput" -> Json.obj(TYPE -> "pathInput", ID -> "t", "path" -> "name"), "parameters" -> Json.obj())
+    val linkageRule = Json.obj("operator" -> comparison, "filter" -> Json.obj(), "linkType" -> "http://www.w3.org/2002/07/owl#sameAs")
+    (the[BadUserInputException] thrownBy JsonSerialization.fromJson[LinkageRule](linkageRule)).getMessage should include (unknownFunction)
+    JsonSerialization.fromJson[LinkageRule](linkageRule ++ Json.obj("operator" -> (comparison + ("sourceInput" -> (pathWithFunction - "function")))))
+
+    val ruleBlock = Json.obj("operatorTree" -> pathWithFunction)
+    (the[BadUserInputException] thrownBy JsonSerialization.fromJson[RuleBlockModel](ruleBlock)).getMessage should include (unknownFunction)
+    JsonSerialization.fromJson[RuleBlockModel](Json.obj("operatorTree" -> (pathWithFunction - "function")))
   }
 
   it should "report a failing transformer and an invalid path with the operator id" in {
