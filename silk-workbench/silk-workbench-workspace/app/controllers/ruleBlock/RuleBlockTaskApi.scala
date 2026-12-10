@@ -68,4 +68,53 @@ class RuleBlockTaskApi @Inject()() extends InjectedController with UserContextAc
       Ok(JsArray(evaluated.map(example => ValueJsonFormat.write(example.value))))
     }
   }
+
+  @Operation(
+    summary = "Update the model of a reusable rule block",
+    description = "Replaces the model of a rule block task as a whole: ports, input examples, operator tree, layout and UI annotations. " +
+      "The generic task update merges its body into the stored task, which leaves attributes of a replaced operator behind.",
+    responses = Array(
+      new ApiResponse(
+        responseCode = "204",
+        description = "The model has been updated."
+      ),
+      new ApiResponse(
+        responseCode = "400",
+        description = "If the provided model is invalid."
+      ),
+      new ApiResponse(
+        responseCode = "404",
+        description = "If the project or the rule block task does not exist."
+      )
+    )
+  )
+  @RequestBody(
+    required = true,
+    content = Array(new Content(mediaType = "application/json"))
+  )
+  def putRuleBlockModel(@Parameter(
+                          name = "projectId",
+                          description = "The project identifier",
+                          required = true,
+                          in = ParameterIn.PATH,
+                          schema = new Schema(implementation = classOf[String])
+                        )
+                        projectId: String,
+                        @Parameter(
+                          name = "taskId",
+                          description = "The rule block task identifier",
+                          required = true,
+                          in = ParameterIn.PATH,
+                          schema = new Schema(implementation = classOf[String])
+                        )
+                        taskId: String): Action[JsValue] = RequestUserContextAction(parse.json) { implicit request => implicit userContext =>
+    val project = getProject(projectId)
+    project.task[RuleBlockSpec](taskId)
+    implicit val readContext: ReadContext = ReadContext.fromProject(project)
+
+    // Not wrapped: a validation error keeps the operator id that the editor highlights
+    val ruleBlockModel = RuleBlockContentJsonFormat.read(request.body)
+    project.updateTask(Identifier(taskId), RuleBlockSpec(ruleBlockModel))
+    NoContent
+  }
 }

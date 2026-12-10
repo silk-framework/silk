@@ -11,9 +11,13 @@ import org.silkframework.runtime.serialization.WriteContext
 import org.silkframework.serialization.json.JsonSerialization
 import org.silkframework.util.Identifier
 import org.silkframework.workspace.SingleProjectWorkspaceProviderTestTrait
-import play.api.libs.json.JsValue
+import play.api.libs.json.{JsObject, JsValue, Json}
+import play.api.libs.ws.WSResponse
 import testWorkspace.Routes
 import org.silkframework.serialization.json.JsonSerializers._
+
+import scala.concurrent.Await
+import scala.concurrent.duration.DurationInt
 
 class RuleBlockTaskApiTest extends AnyFlatSpec
     with SingleProjectWorkspaceProviderTestTrait
@@ -122,5 +126,68 @@ class RuleBlockTaskApiTest extends AnyFlatSpec
     val children = (response.head \ "children").as[Seq[JsValue]]
     children must have size 1
     (children.head \ "values").as[Seq[String]] mustBe Seq.empty
+  }
+
+  private def putRuleBlockModel(taskId: String, ruleBlockModel: JsValue): WSResponse = {
+    val path = controllers.ruleBlock.routes.RuleBlockTaskApi.putRuleBlockModel(projectId, taskId).url
+    Await.result(client.url(s"$baseUrl$path").put(ruleBlockModel), 30.seconds)
+  }
+
+  private def storedModel(taskId: String): JsObject = {
+    val taskPath = controllers.workspace.routes.TaskApi.getTask(projectId, taskId).url
+    val task = checkResponse(client.url(s"$baseUrl$taskPath").addHttpHeaders("Accept" -> "application/json").get()).json
+    (task \ "data" \ "parameters" \ "ruleBlockModel").as[JsObject]
+  }
+
+  "putRuleBlockModel" should "replace the stored model as a whole" in {
+    val taskId = "replaceRuleBlockModel"
+    val port = Json.obj("id" -> "nameInput", "label" -> "Name", "displayOrder" -> 1)
+    val portInput = Json.obj("type" -> "inputPortInput", "id" -> "inputPortNode", "portId" -> "nameInput")
+    val transformModel = Json.obj(
+      "ports" -> Json.arr(port),
+      "inputExamples" -> Json.arr(Json.obj("id" -> "example-1", "inputs" -> Json.obj("nameInput" -> Json.arr("Alice")))),
+      "operatorTree" -> Json.obj("type" -> "transformInput", "id" -> "lowerCaseNode", "function" -> "lowerCase",
+        "inputs" -> Json.arr(portInput), "parameters" -> Json.obj()),
+      "layout" -> Json.obj("nodePositions" -> Json.obj(
+        "lowerCaseNode" -> Json.obj("x" -> 100, "y" -> 20, "width" -> 250),
+        "inputPortNode" -> Json.obj("x" -> 10, "y" -> 20)))
+    )
+    project.addTask(taskId, RuleBlockSpec(), MetaData(Some("Rule block label"), Some("Rule block description")))
+
+    putRuleBlockModel(taskId, transformModel).status mustBe 204
+    (storedModel(taskId) \ "operatorTree" \ "function").as[String] mustBe "lowerCase"
+    (storedModel(taskId) \ "layout" \ "nodePositions").as[JsObject].keys mustBe Set("lowerCaseNode", "inputPortNode")
+
+    // Another operator type at the root, without the transform node and without the input example
+    val portModel = Json.obj(
+      "ports" -> Json.arr(port),
+      "operatorTree" -> portInput,
+      "layout" -> Json.obj("nodePositions" -> Json.obj("inputPortNode" -> Json.obj("x" -> 10, "y" -> 20)))
+    )
+    putRuleBlockModel(taskId, portModel).status mustBe 204
+    val model = storedModel(taskId)
+    (model \ "operatorTree").as[JsObject] mustBe portInput
+    (model \ "inputExamples").as[Seq[JsValue]] mustBe empty
+    (model \ "layout" \ "nodePositions").as[JsObject] mustBe Json.obj("inputPortNode" -> Json.obj("x" -> 10, "y" -> 20))
+
+    // The meta data of the task is kept
+    val task = project.task[RuleBlockSpec](taskId)
+    task.metaData.label mustBe Some("Rule block label")
+    task.metaData.description mustBe Some("Rule block description")
+  }
+
+  it should "reject an invalid model and keep the stored one" in {
+    val taskId = "invalidRuleBlockModel"
+    project.addTask(taskId, RuleBlockSpec(), MetaData(Some("Invalid rule block model")))
+    val invalidModel = Json.obj("operatorTree" -> Json.obj("type" -> "pathInput", "id" -> "path"))
+
+    val response = putRuleBlockModel(taskId, invalidModel)
+    response.status mustBe 400
+    response.body must include ("At 'path': attribute is missing")
+    project.task[RuleBlockSpec](taskId).data.operator mustBe None
+  }
+
+  it should "answer with 404 for a task that is not a rule block" in {
+    putRuleBlockModel("noSuchRuleBlock", Json.obj()).status mustBe 404
   }
 }
