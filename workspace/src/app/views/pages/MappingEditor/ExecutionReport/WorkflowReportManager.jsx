@@ -14,7 +14,7 @@ import {
     FlexibleLayoutItem,
     FieldItem,
 } from "@eccenca/gui-elements";
-import { withHistoryHOC } from "../HierarchicalMapping/utils/withHistoryHOC";
+import { withRouteNavigation } from "../HierarchicalMapping/utils/withRouteNavigation";
 import silkStore from "../api/silkStore";
 import WorkflowExecutionReport from "./WorkflowExecutionReport";
 import { CONTEXT_PATH } from "../../../../constants/path";
@@ -167,7 +167,8 @@ class WorkflowReportManager extends React.Component {
             const segments = uriTemplate.segment();
             const reportIdx = segments.findIndex((segment) => segment === "report");
             uriTemplate.segment(reportIdx + 3, this.state.selectedReport);
-            this.props.history.pushState(null, "", uriTemplate.toString());
+            const { pathname, search, hash } = new URL(uriTemplate.toString());
+            this.props.navigate({ pathname, search, hash });
         } catch (e) {
             console.debug(`ReportManager: ${href} is not an URI, cannot update the window state`);
         }
@@ -181,6 +182,7 @@ WorkflowReportManager.propTypes = {
     diStore: PropTypes.shape({
         listExecutionReports: PropTypes.func,
     }), // DI store object that provides the business layer API to DI related services
+    navigate: PropTypes.func.isRequired,
     t: PropTypes.func.isRequired, // translation function injected by withTranslation
 };
 
@@ -188,4 +190,4 @@ WorkflowReportManager.defaultProps = {
     diStore: silkStore,
 };
 
-export default withTranslation()(withHistoryHOC(WorkflowReportManager));
+export default withTranslation()(withRouteNavigation(WorkflowReportManager));

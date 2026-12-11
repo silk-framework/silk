@@ -1,6 +1,6 @@
-import { ActionReducerMapBuilder, createAction, createSlice, PayloadAction, WritableDraft } from "@reduxjs/toolkit";
+import { ActionReducerMapBuilder, createSlice, PayloadAction, WritableDraft } from "@reduxjs/toolkit";
 import { initialCommonState } from "./initialState";
-import { LOCATION_CHANGE } from "connected-react-router";
+import { locationChanged } from "@ducks/router/navigation";
 import { matchWorkbenchRoute } from "../../../appRoutes";
 import {
     IPluginOverview,
@@ -14,8 +14,7 @@ import {
 } from "@ducks/common/typings";
 
 const getExtraReducers = (builder: ActionReducerMapBuilder<WritableDraft<ICommonState>>) => {
-    const routerChange = createAction<{ location: { pathname: string } }>(LOCATION_CHANGE);
-    builder.addCase(routerChange, (state, { payload }) => {
+    builder.addCase(locationChanged, (state, { payload }) => {
         const params = matchWorkbenchRoute(payload.location.pathname)?.params;
         state.currentProjectId = params?.projectId;
         state.currentTaskId = params?.taskId;

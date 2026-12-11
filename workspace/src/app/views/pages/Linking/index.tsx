@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useParams } from "react-router";
+import { useProjectTaskParams } from "../../../hooks/useProjectTaskParams";
 import { Section, Spacing, WorkspaceContent, WorkspaceMain, WorkspaceSide } from "@eccenca/gui-elements";
 import { DATA_TYPES } from "../../../constants";
 import Metadata from "../../shared/Metadata";
@@ -10,14 +10,13 @@ import { usePageHeader } from "../../shared/PageHeader/PageHeader";
 import { ArtefactManagementOptions } from "../../shared/ActionsMenu/ArtefactManagementOptions";
 import NotFound from "../NotFound";
 import { TaskActivityOverview } from "../../shared/TaskActivityOverview/TaskActivityOverview";
-import { ProjectTaskParams } from "../../shared/typings";
 import VariablesWidget from "../../shared/VariablesWidget/VariablesWidget";
 import { LinkageRuleConfig } from "./config/LinkageRuleConfig";
 import { DeprecatedPluginsWidget } from "../Project/DeprecatedPlugins/DeprecatedPluginsWidget";
 import { ProjectForbiddenNotification } from "../../shared/ProjectForbiddenNotification";
 
 export default function LinkingPage() {
-    const { projectId, taskId } = useParams<ProjectTaskParams>();
+    const { projectId, taskId } = useProjectTaskParams();
     const [notFound, setNotFound] = useState(false);
     const [forbidden, setForbidden] = useState(false);
 

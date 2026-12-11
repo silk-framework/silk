@@ -1,5 +1,6 @@
 import { createMemoryHistory } from "history";
-import { push, RouterState } from "connected-react-router";
+import { NavigationType } from "react-router";
+import { navigateRequested, WorkbenchRouterState } from "./navigation";
 import routerOps from "./operations";
 
 const updateQuery = (
@@ -8,10 +9,10 @@ const updateQuery = (
     options?: { preserveKeys?: readonly string[] },
 ): URL => {
     const history = createMemoryHistory({ initialEntries: [`/workbench?${search}`] });
-    const router: RouterState = { location: { ...history.location, query: {} }, action: history.action };
-    const dispatch = jest.fn((action: ReturnType<typeof push>) => action);
+    const router: WorkbenchRouterState = { location: { ...history.location, key: "test" }, action: NavigationType.Pop };
+    const dispatch = jest.fn((action: ReturnType<typeof navigateRequested>) => action);
     routerOps.setQueryString(query, options)(dispatch, () => ({ router }));
-    const target: unknown = dispatch.mock.calls[0]?.[0].payload.args?.[0];
+    const target: unknown = dispatch.mock.calls[0]?.[0].payload.to;
     if (typeof target !== "string") {
         throw new Error("Expected navigation to a URL");
     }

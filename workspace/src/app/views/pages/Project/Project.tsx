@@ -87,8 +87,12 @@ const Project = () => {
      * Get available Datatypes
      */
     useEffect(() => {
-        dispatch(commonOp.fetchAvailableDTypesAsync(projectId));
-    }, []);
+        if (projectId) {
+            const request = new AbortController();
+            dispatch(commonOp.fetchAvailableDTypesAsync(projectId, request.signal));
+            return () => request.abort();
+        }
+    }, [dispatch, projectId]);
 
     useEffect(() => {
         // Reset the filters, due to redirecting

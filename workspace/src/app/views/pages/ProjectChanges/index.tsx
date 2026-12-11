@@ -287,8 +287,11 @@ const ProjectChangesPage = ({ projectId }: { projectId: string }) => {
  * is keyed by the project: nothing of the previous project is kept, and a late answer for it is not shown.
  */
 const ProjectChanges = () => {
-    const { projectId } = useParams<{ projectId: string }>();
+    const { projectId } = useParams<"projectId">();
     const { userUri } = useSelector(commonSel.initialSettingsSelector);
+    if (!projectId) {
+        throw new Error("The project changes route requires a project ID");
+    }
     return (
         <ChangeConversationsProvider key={`${projectId}:${userUri ?? ""}`}>
             <ProjectChangesPage projectId={projectId} />

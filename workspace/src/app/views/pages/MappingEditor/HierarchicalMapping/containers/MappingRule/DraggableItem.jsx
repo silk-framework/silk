@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { useNavigate } from "react-router";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { MappingRule } from "./MappingRule";
@@ -6,7 +7,6 @@ import { useScrollIntoView } from "../../utils/useScrollIntoView";
 
 import { URI } from "ecc-utils";
 import { MAPPING_RULE_TYPE_OBJECT } from "../../utils/constants";
-import { getHistory } from "../../../../../../store/configureStore";
 
 const isPasted = (id) => {
     const pastedId = sessionStorage.getItem("pastedId");
@@ -21,6 +21,7 @@ const isExpanded = (id) => {
 };
 
 const DraggableItem = (props) => {
+    const navigate = useNavigate();
     const expandedRuleRef = useRef();
     const [isPastedState, setIsPastedState] = useState(isPasted(props.id));
     const [expanded, setExpanded] = useState(isExpanded(props.id) || isPasted(props.id));
@@ -62,13 +63,10 @@ const DraggableItem = (props) => {
     const updateHistory = useCallback(
         (ruleId) => {
             if (!props.startFullScreen) {
-                const history = getHistory();
-                history.replace({
-                    search: `?${new URLSearchParams({ ruleId })}`,
-                });
+                navigate({ search: `?${new URLSearchParams({ ruleId })}` }, { replace: true });
             }
         },
-        [props.startFullScreen],
+        [navigate, props.startFullScreen],
     );
 
     const updateQueryOnExpansion = useCallback(() => {

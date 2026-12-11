@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { BreadcrumbList, BreadcrumbItemProps } from "@eccenca/gui-elements";
 import { requestProjectMetadata, requestTaskMetadata } from "@ducks/shared/requests";
 import { matchWorkbenchRoute, WorkbenchRouteMatch } from "../../../appRoutes";
+import { IPageLabels } from "@ducks/router/operations";
 import { absoluteProjectPath, getFullRoutePath } from "../../../utils/routerUtils";
 
 export function fetchBreadcrumbs(WrappedComponent) {
@@ -13,7 +14,7 @@ export function fetchBreadcrumbs(WrappedComponent) {
     const breadcrumbIdMap = { projectId: "projectLabel", taskId: "taskLabel" };
 
     return function (props) {
-        const location = useLocation<any>();
+        const location = useLocation();
         const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbItemProps[]>([]);
         const [t] = useTranslation();
 
@@ -76,7 +77,7 @@ export function fetchBreadcrumbs(WrappedComponent) {
         // Returns a function that returns the label for a specific breadcrumb ID
         const labelForBreadCrumb = (params: any): ((string) => Promise<string>) => {
             const actualBreadcrumbs = breadcrumbOrder.filter((breadcrumbId) => params[breadcrumbId]);
-            const pageLabels = location.state?.pageLabels;
+            const pageLabels = (location.state as { pageLabels?: IPageLabels } | null)?.pageLabels;
             const resultLabels = Object.create(null);
             // Extract labels from location state if existent
             actualBreadcrumbs.forEach((breadcrumbId, idx) => {

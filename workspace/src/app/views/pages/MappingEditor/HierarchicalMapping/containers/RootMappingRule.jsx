@@ -1,3 +1,4 @@
+import { withRouteNavigation } from "../utils/withRouteNavigation";
 import React from "react";
 import _ from "lodash";
 import className from "classnames";
@@ -21,7 +22,6 @@ import ObjectRule from "./MappingRule/ObjectRule/ObjectRule";
 import { MAPPING_RULE_TYPE_COMPLEX_URI, MAPPING_RULE_TYPE_URI, MESSAGES } from "../utils/constants";
 import EventEmitter from "../utils/EventEmitter";
 import ExpandButton from "../elements/buttons/ExpandButton";
-import { getHistory } from "../../../../../store/configureStore";
 
 /** The top rule (root or object) for a specific level in the mapping hierarchy. */
 class RootMappingRule extends React.Component {
@@ -93,12 +93,12 @@ class RootMappingRule extends React.Component {
     }
 
     updateQueryOnExpansion() {
-        const history = getHistory();
         if (this.state.expanded) {
             !this.props.startFullScreen &&
-                history.replace({
-                    search: `?${new URLSearchParams({ ruleId: this.props.rule.id })}`,
-                });
+                this.props.navigate(
+                    { search: `?${new URLSearchParams({ ruleId: this.props.rule.id })}` },
+                    { replace: true },
+                );
             this.expandedRuleRef.current?.scrollIntoView({ behavior: "smooth" });
         }
         // Collapsing the object rule should have no effect on the currently selected rule
@@ -212,4 +212,4 @@ class RootMappingRule extends React.Component {
     }
 }
 
-export default RootMappingRule;
+export default withRouteNavigation(RootMappingRule);

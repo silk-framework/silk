@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { Prompt, useLocation } from "react-router";
+import { BlockerFunction, useLocation } from "react-router";
+import { useUnsavedChanges } from "../../../UnsavedChanges";
 import { Trans, useTranslation } from "react-i18next";
 import {
     Button,
@@ -34,7 +35,6 @@ import { routerOp } from "@ducks/router";
 import { sharedOp } from "@ducks/shared";
 import { Loading } from "../Loading/Loading";
 import useErrorHandler from "../../../hooks/useErrorHandler";
-import * as H from "history";
 import utils from "./MetadataUtils";
 import { IMetadataExpanded } from "./Metadatatypings";
 import { Keyword, Keywords } from "@ducks/workspace/typings";
@@ -77,6 +77,11 @@ export function Metadata(props: IProps) {
     const [createdTags, setCreatedTags] = React.useState<Partial<Keyword>[]>([]);
     const [selectedTags, setSelectedTags] = React.useState<Keywords>([...(data.tags ?? [])]);
     const [t] = useTranslation();
+    const blockLeavingMetadata = React.useCallback<BlockerFunction>(
+        ({ historyAction }) => isEditing && !loading && historyAction !== "REPLACE",
+        [isEditing, loading],
+    );
+    useUnsavedChanges(unsavedChanges, t("Metadata.unsavedMetaDataWarning"), blockLeavingMetadata);
     const labelInputRef = React.useRef<HTMLInputElement | null>(null);
 
     useHotKey({
@@ -99,17 +104,10 @@ export function Metadata(props: IProps) {
 
     const setDirtyState = React.useCallback(() => {
         setUnsavedChanges(true);
-        window.onbeforeunload = () => true;
     }, []);
 
     const removeDirtyState = React.useCallback(() => {
         setUnsavedChanges(false);
-        window.onbeforeunload = null;
-    }, []);
-
-    // On unmount remove dirty state behavior
-    React.useEffect(() => {
-        return removeDirtyState;
     }, []);
 
     const { label, description, lastModifiedByUser, createdByUser, created, modified } = data;
@@ -169,7 +167,7 @@ export function Metadata(props: IProps) {
                 formEditData.tags = tags;
                 const metadata = await sharedOp.updateTaskMetadataAsync(formEditData!!, taskId, projectId);
                 removeDirtyState();
-                dispatch(routerOp.updateLocationState(path, projectId as string, metadata));
+                dispatch(routerOp.updateLocationState(path, projectId, metadata, taskId));
                 return metadata;
             });
             //update metadata with expanded data
@@ -203,12 +201,6 @@ export function Metadata(props: IProps) {
             <Divider />
         </>
     );
-
-    // Show 'unsaved changes' prompt when navigating away via React routing
-    const routingPrompt: (newLocation: H.Location, action: H.Action) => string | boolean = (newLocation, action) => {
-        // Only complain when navigating away from current page.
-        return unsavedChanges && action !== "REPLACE" ? (t("Metadata.unsavedMetaDataWarning") as string) : true;
-    };
 
     const onLabelChange = (e) => {
         if (formEditData && e.target !== undefined) {
@@ -474,7 +466,6 @@ export function Metadata(props: IProps) {
     const widgetFooter =
         !loading && isEditing ? (
             <>
-                <Prompt when={unsavedChanges} message={routingPrompt} />
                 <Divider />
                 <CardActions>
                     <Button

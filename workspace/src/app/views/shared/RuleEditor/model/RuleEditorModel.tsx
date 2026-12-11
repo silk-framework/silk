@@ -283,10 +283,10 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         _setIsReadOnly(enabled);
     };
 
-    React.useEffect(() => {
-        const unSavedChangesFunc = ruleEditorContext.viewActions?.unsavedChanges;
-        unSavedChangesFunc && unSavedChangesFunc(unsavedChanges);
-    }, [unsavedChanges]);
+    const reportUnsavedChanges = ruleEditorContext.viewActions?.unsavedChanges;
+    React.useLayoutEffect(() => {
+        reportUnsavedChanges?.(unsavedChanges);
+    }, [reportUnsavedChanges, unsavedChanges]);
 
     React.useEffect(() => {
         // Reset model on ID changes

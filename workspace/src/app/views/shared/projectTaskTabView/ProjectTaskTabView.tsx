@@ -1,6 +1,7 @@
 import React, { useEffect, useState, Fragment } from "react";
 import { useSelector } from "react-redux";
-import { useHistory } from "react-router";
+import { BlockerFunction, useNavigate } from "react-router";
+import { useUnsavedChanges } from "../../../UnsavedChanges";
 import { useTranslation } from "react-i18next";
 import locationParser from "query-string";
 import {
@@ -116,7 +117,7 @@ export function ProjectTaskTabView({
     const globalTaskId = useSelector(commonSel.currentTaskIdSelector);
     const projectId = taskViewConfig?.projectId ?? globalProjectId;
     const taskId = taskViewConfig?.taskId ?? globalTaskId;
-    const history = useHistory();
+    const navigate = useNavigate();
     const [t, i18n] = useTranslation();
     const tabsId = React.useId();
     const externalLinkDescriptionId = `${tabsId}-external-link-description`;
@@ -135,7 +136,18 @@ export function ProjectTaskTabView({
     const [selectedTask, setSelectedTask] = React.useState<string | undefined>(taskViewConfig?.taskId);
     const [openTabSwitchPrompt, setOpenTabSwitchPrompt] = React.useState<boolean>(false);
     const [unsavedChanges, setUnsavedChanges] = React.useState<boolean>(false);
-    const allowConfirmedTabReplace = React.useRef(false);
+    const confirmedTabReplace = React.useRef(false);
+    const blockLeavingTaskTab = React.useCallback<BlockerFunction>(
+        ({ currentLocation, nextLocation, historyAction }) => {
+            if (historyAction === "REPLACE" && confirmedTabReplace.current) {
+                confirmedTabReplace.current = false;
+                return false;
+            }
+            return currentLocation.pathname !== nextLocation.pathname;
+        },
+        [],
+    );
+    useUnsavedChanges(unsavedChanges, t("Metadata.unsavedMetaDataWarning"), blockLeavingTaskTab);
     const [blockedTab, setBlockedTab] = React.useState<IItemLink | string | undefined>(undefined);
     const [blockedClosingModal, setBlockedClosingModal] = React.useState<boolean>(false);
     const viewsAndItemLink: Partial<IProjectTaskView & IItemLink>[] = [...(taskViews ?? []), ...itemLinks];
@@ -336,30 +348,16 @@ export function ProjectTaskTabView({
             const queryToKeep = toTaskView ? extractSearchQuery(toTaskView) : "";
             if (!startFullscreen) {
                 const bookmark = calculateBookmark(tabRoute?.id ?? "", taskId, viewsAndItemLink, queryToKeep);
-                // History checks its blocker synchronously during replace.
-                allowConfirmedTabReplace.current = overwrite;
+                // React Router checks blockers synchronously when starting navigation.
+                confirmedTabReplace.current = overwrite;
                 try {
-                    history.replace(bookmark);
+                    void navigate(bookmark, { replace: true });
                 } finally {
-                    allowConfirmedTabReplace.current = false;
+                    confirmedTabReplace.current = false;
                 }
             }
         }
     };
-
-    React.useEffect(() => {
-        window.onbeforeunload = () => (unsavedChanges ? true : null);
-        const unblock = history.block((location, action) => {
-            if (action === "REPLACE" && allowConfirmedTabReplace.current) {
-                allowConfirmedTabReplace.current = false;
-                return;
-            }
-            return location.pathname !== history.location.pathname && unsavedChanges
-                ? t("Metadata.unsavedMetaDataWarning")
-                : undefined;
-        });
-        return unblock;
-    }, [history, t, unsavedChanges]);
 
     const getInitialActiveLink = (
         itemLinks: IItemLink[],

@@ -157,13 +157,14 @@ describe("Project page", () => {
         checkRequestMade(apiUrl("/workspace/searchItems"), "POST", { project: testProjectId }, true);
     });
 
-    it("should search items when switching from one project to another", async () => {
+    it("should search items and reload filter types when switching projects", async () => {
         const otherProject = "otherProject";
         renderProjectPage();
         checkRequestMade(apiUrl("/workspace/searchItems"), "POST", { project: testProjectId }, true);
         act(() => history.push(workspacePath("/projects/" + otherProject)));
         await waitFor(() => {
             checkRequestMade(apiUrl("/workspace/searchItems"), "POST", { project: otherProject }, true);
+            checkRequestMade(apiUrl("/workspace/searchConfig/types?projectId=" + otherProject));
         });
     });
 

@@ -1,3 +1,4 @@
+import { withRouteNavigation } from "../utils/withRouteNavigation";
 import React from "react";
 import PropTypes from "prop-types";
 import _ from "lodash";
@@ -21,7 +22,6 @@ import { MAPPING_RULE_TYPE_ROOT } from "../utils/constants";
 import { getApiDetails, getHierarchyAsync, getRuleAsync } from "../store";
 import EventEmitter from "../utils/EventEmitter";
 import { MAPPING_RULE_TYPE_OBJECT, MESSAGES } from "../utils/constants";
-import { getHistory } from "../../../../../store/configureStore";
 
 /**
  * Navigation tree of all mappings
@@ -258,10 +258,7 @@ class MappingsTree extends React.Component {
                 active={isHighlighted}
                 onClick={() => {
                     if (!this.props.startFullScreen && this.props.trackRuleInUrl) {
-                        const history = getHistory();
-                        history.replace({
-                            search: `?${new URLSearchParams({ ruleId: id })}`,
-                        });
+                        this.props.navigate({ search: `?${new URLSearchParams({ ruleId: id })}` }, { replace: true });
                     }
                     handleRuleNavigation({ newRuleId: id, parentId: undefined, containerRuleId: id });
                 }}
@@ -387,4 +384,4 @@ MappingsTree.defaultProps = {
     trackRuleInUrl: true,
 };
 
-export default MappingsTree;
+export default withRouteNavigation(MappingsTree);

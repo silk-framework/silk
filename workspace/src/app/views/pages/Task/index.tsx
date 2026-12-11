@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useParams } from "react-router";
+import { useProjectTaskParams } from "../../../hooks/useProjectTaskParams";
 import { Section, Spacing, WorkspaceContent, WorkspaceMain, WorkspaceSide } from "@eccenca/gui-elements";
 import { DATA_TYPES } from "../../../constants";
 import Metadata from "../../shared/Metadata";
@@ -10,13 +10,12 @@ import { ArtefactManagementOptions } from "../../shared/ActionsMenu/ArtefactMana
 import NotFound from "../NotFound";
 import { ProjectForbiddenNotification } from "../../shared/ProjectForbiddenNotification";
 import { TaskActivityOverview } from "../../shared/TaskActivityOverview/TaskActivityOverview";
-import { ProjectTaskParams } from "../../shared/typings";
 import { IPluginDetails } from "@ducks/common/typings";
 import DeprecatedPluginsBanner from "../Project/DeprecatedPlugins/DeprecatedPluginsBanner";
 import VariablesWidget from "../../shared/VariablesWidget/VariablesWidget";
 
 export default function TaskPage() {
-    const { taskId, projectId } = useParams<ProjectTaskParams>();
+    const { taskId, projectId } = useProjectTaskParams();
     const [notFound, setNotFound] = useState(false);
     const [forbidden, setForbidden] = useState(false);
     const [pluginDetails, setPluginDetails] = React.useState<IPluginDetails | undefined>();

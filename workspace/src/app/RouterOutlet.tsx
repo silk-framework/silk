@@ -1,53 +1,68 @@
 import React, { Suspense } from "react";
-import { Route, Switch } from "react-router-dom";
-import Loading from "./views/shared/Loading";
-import { getFullRoutePath } from "./utils/routerUtils";
-import { AppLayout } from "./views/layout/AppLayout/AppLayout";
-import { useTranslation } from "react-i18next";
-import { IRouteProps } from "./appRoutes";
+import { Outlet, RouteObject, useRouteError } from "react-router";
 import { ApplicationContainer, ApplicationContent } from "@eccenca/gui-elements";
+import { useTranslation } from "react-i18next";
+import Loading from "./views/shared/Loading";
+import { AppLayout } from "./views/layout/AppLayout/AppLayout";
+import { IRouteProps } from "./appRoutes";
+import { SERVE_PATH } from "./constants/path";
+import ErrorBoundary from "./ErrorBoundary";
+import { UnsavedChangesProvider } from "./UnsavedChanges";
 
-interface RouterOutletProps {
-    routes: IRouteProps[];
+function WorkbenchRoot() {
+    const [t] = useTranslation();
+    return (
+        <UnsavedChangesProvider>
+            <Suspense fallback={<Loading posGlobal description={t("common.app.loading")} />}>
+                <Outlet />
+            </Suspense>
+        </UnsavedChangesProvider>
+    );
 }
 
-export default function RouterOutlet({ routes }: RouterOutletProps) {
-    const [t] = useTranslation();
-    const componentOnlyRoutes = routes.filter((route) => route.componentOnly);
-    const layoutRoutes = routes.filter((route) => !route.componentOnly);
+function ReportRouteError(): never {
+    throw useRouteError();
+}
 
-    return (
-        <Suspense fallback={<Loading posGlobal description={t("common.app.loading", "Loading page.")} />}>
-            <Switch>
-                {componentOnlyRoutes.map((route) => {
-                    const Component = route.component;
-                    return (
-                        <Route key={route.path} path={getFullRoutePath(route.path)} exact={route.exact}>
-                            {Component && (
-                                <ApplicationContainer monitorDropzonesFor={["application/reactflow", "Files"]}>
-                                    <ApplicationContent>
-                                        <Component />
-                                    </ApplicationContent>
-                                </ApplicationContainer>
-                            )}
-                        </Route>
-                    );
-                })}
-                <Route>
-                    <AppLayout>
-                        <Switch>
-                            {layoutRoutes.map((route) => {
-                                const Component = route.component;
-                                return (
-                                    <Route key={route.path} path={getFullRoutePath(route.path)} exact={route.exact}>
-                                        {Component && <Component />}
-                                    </Route>
-                                );
-                            })}
-                        </Switch>
-                    </AppLayout>
-                </Route>
-            </Switch>
-        </Suspense>
-    );
+export function workbenchRoutes(routes: IRouteProps[]): RouteObject[] {
+    const layoutRoutes: RouteObject[] = [];
+    const standaloneRoutes: RouteObject[] = [];
+    for (const { path, component: Component, componentOnly } of routes) {
+        const element =
+            Component &&
+            (componentOnly ? (
+                <ApplicationContainer monitorDropzonesFor={["application/reactflow", "Files"]}>
+                    <ApplicationContent>
+                        <Component />
+                    </ApplicationContent>
+                </ApplicationContainer>
+            ) : (
+                <Component />
+            ));
+        const route: RouteObject = path === "/" ? { index: true, element } : { path: path.replace(/^\//, ""), element };
+        (componentOnly ? standaloneRoutes : layoutRoutes).push(route);
+    }
+
+    return [
+        {
+            path: SERVE_PATH,
+            element: <WorkbenchRoot />,
+            errorElement: (
+                <ErrorBoundary>
+                    <ReportRouteError />
+                </ErrorBoundary>
+            ),
+            children: [
+                {
+                    element: (
+                        <AppLayout>
+                            <Outlet />
+                        </AppLayout>
+                    ),
+                    children: layoutRoutes,
+                },
+                ...standaloneRoutes,
+            ],
+        },
+    ];
 }

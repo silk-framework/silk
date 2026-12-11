@@ -1,18 +1,74 @@
 import React, { useEffect } from "react";
 import { act, render } from "@testing-library/react";
-import { ConnectedRouter, onLocationChanged } from "connected-react-router";
-import { createLocation } from "history";
-import { Provider } from "react-redux";
-import { useLocation } from "react-router";
+import { createMemoryRouter, NavigationType, Outlet, useLocation } from "react-router";
+import { RouterProvider } from "react-router-dom";
+import { Provider, useSelector } from "react-redux";
+import { commonSel } from "@ducks/common";
 import { routerOp, routerSel } from "@ducks/router";
-import configureStore, { getHistory } from "./store/configureStore";
+import configureStore from "./store/configureStore";
+import { locationChanged, synchronizeNavigation } from "@ducks/router/navigation";
 
-it("updates the Redux location and project context before a page starts its work", () => {
-    const history = getHistory();
-    const originalLocation = history.location;
-    history.replace("/workbench/projects/first/task/example/report?context=chat#details");
-    const store = configureStore();
+it("gives a newly mounted destination the current route from Redux during its first render", async () => {
     const observed = jest.fn();
+    const destination = "/workbench/projects/second";
+    function Destination() {
+        const pathname = useSelector(routerSel.pathnameSelector);
+        const projectId = useSelector(commonSel.currentProjectIdSelector);
+        useEffect(() => {
+            observed(pathname, projectId);
+        }, []);
+        return null;
+    }
+
+    const router = createMemoryRouter(
+        [
+            {
+                element: <Outlet />,
+                children: [
+                    { path: "/workbench/projects/first", element: <div>First project</div> },
+                    { path: destination, element: <Destination /> },
+                ],
+            },
+        ],
+        { initialEntries: ["/workbench/projects/first"] },
+    );
+    const store = configureStore({}, (to, options) => router.navigate(to, options));
+    synchronizeNavigation(router, store.dispatch);
+    render(
+        <Provider store={store}>
+            <RouterProvider router={router} />
+        </Provider>,
+    );
+
+    await act(() => router.navigate(destination));
+
+    expect(observed.mock.calls).toEqual([[destination, "second"]]);
+});
+
+it("updates the Redux location and project context before a page starts its work", async () => {
+    const observed = jest.fn();
+    const firstPath = "/workbench/projects/first/task/example/report";
+    const secondPath = "/workbench/projects/second";
+    const router = createMemoryRouter(
+        [
+            {
+                path: "*",
+                element: <Page />,
+            },
+        ],
+        {
+            initialEntries: [
+                {
+                    pathname: firstPath,
+                    search: "?context=chat",
+                    hash: "#details",
+                    state: { panel: "editor", pageLabels: { projectLabel: "First project", taskLabel: "Old name" } },
+                },
+            ],
+        },
+    );
+    const store = configureStore({}, (to, options) => router.navigate(to, options));
+    synchronizeNavigation(router, store.dispatch);
 
     function Page() {
         const { pathname } = useLocation();
@@ -28,41 +84,58 @@ it("updates the Redux location and project context before a page starts its work
         return null;
     }
 
-    const view = render(
+    render(
         <Provider store={store}>
-            <ConnectedRouter history={history}>
-                <Page />
-            </ConnectedRouter>
+            <RouterProvider router={router} />
         </Provider>,
     );
 
-    try {
-        const firstPath = "/workbench/projects/first/task/example/report";
-        expect(observed).toHaveBeenLastCalledWith(firstPath, firstPath, "first", "example");
-        expect(routerSel.routerSearchSelector(store.getState())).toBe("?context=chat");
-        expect(routerSel.hashSelector(store.getState())).toBe("#details");
+    expect(observed).toHaveBeenLastCalledWith(firstPath, firstPath, "first", "example");
+    expect(routerSel.routerSearchSelector(store.getState())).toBe("?context=chat");
+    expect(routerSel.hashSelector(store.getState())).toBe("#details");
 
-        act(() => store.dispatch(routerOp.goToPage("projects/second", { projectLabel: "Second project" })));
-        const secondPath = "/workbench/projects/second";
-        expect(observed).toHaveBeenLastCalledWith(secondPath, secondPath, "second", undefined);
-        expect(history.location.state).toEqual({ pageLabels: { projectLabel: "Second project" } });
-    } finally {
-        view.unmount();
-        history.replace(originalLocation);
-    }
+    await act(async () => {
+        store.dispatch(routerOp.updateLocationState(firstPath, "first", { label: "New name" }, "example"));
+    });
+    expect(store.getState().router.location).toMatchObject({
+        pathname: firstPath,
+        search: "?context=chat",
+        hash: "#details",
+        state: { panel: "editor", pageLabels: { projectLabel: "First project", taskLabel: "New name" } },
+    });
+
+    await act(async () => {
+        await store.dispatch(routerOp.goToPage("projects/second", { projectLabel: "Second project" }));
+    });
+    expect(observed).toHaveBeenLastCalledWith(secondPath, secondPath, "second", undefined);
+    expect(store.getState().router.location.state).toEqual({ pageLabels: { projectLabel: "Second project" } });
+
+    await act(async () => {
+        store.dispatch(routerOp.updateLocationState(secondPath, "second", { label: "Renamed project" }));
+    });
+    expect(store.getState().router.location.state).toEqual({ pageLabels: { projectLabel: "Renamed project" } });
+
+    store.dispatch(routerOp.updateLocationState(secondPath, "second", { label: "Other task" }, "other"));
+    store.dispatch(routerOp.updateLocationState(firstPath, "first", { label: "Late update" }, "example"));
+    expect(routerSel.pathnameSelector(store.getState())).toBe(secondPath);
+    expect(store.getState().router.location.state).toEqual({ pageLabels: { projectLabel: "Renamed project" } });
 });
 
 it("derives project and task IDs from the location in the navigation action", () => {
-    const store = configureStore();
-    const taskLocation = createLocation("/workbench/projects/incoming/workflow/scheduled/report");
-    store.dispatch(onLocationChanged(taskLocation, "PUSH"));
-    const taskState = store.getState().common;
-    expect(taskState.currentProjectId).toBe("incoming");
-    expect(taskState.currentTaskId).toBe("scheduled");
+    const store = configureStore({}, jest.fn());
+    const changeLocation = (pathname: string, action: NavigationType) =>
+        store.dispatch(
+            locationChanged({
+                location: { pathname, search: "", hash: "", key: "test", state: null },
+                action,
+            }),
+        );
 
-    const projectLocation = createLocation("/workbench/projects/next");
-    store.dispatch(onLocationChanged(projectLocation, "POP"));
-    const projectState = store.getState().common;
-    expect(projectState.currentProjectId).toBe("next");
-    expect(projectState.currentTaskId).toBeUndefined();
+    changeLocation("/workbench/projects/incoming/workflow/scheduled/report", NavigationType.Push);
+    expect(store.getState().common.currentProjectId).toBe("incoming");
+    expect(store.getState().common.currentTaskId).toBe("scheduled");
+
+    changeLocation("/workbench/projects/next", NavigationType.Pop);
+    expect(store.getState().common.currentProjectId).toBe("next");
+    expect(store.getState().common.currentTaskId).toBeUndefined();
 });
