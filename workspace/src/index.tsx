@@ -3,13 +3,16 @@ import "react-app-polyfill/stable";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
+import { createBrowserRouter } from "react-router";
 import ErrorBoundary from "./app/ErrorBoundary";
 import registerGlobalListeners from "./global";
 import App from "./app/App";
 import configs from "./configs";
-import appRoutes, { IRouteProps } from "./app/appRoutes";
+import appRoutes from "./app/appRoutes";
+import { workbenchRoutes } from "./app/RouterOutlet";
 import { createPlugin } from "./app/services/pluginApi";
 import configureStore from "./app/store/configureStore";
+import { synchronizeNavigation } from "./app/store/ducks/router/navigation";
 
 // Register the message-bus handlers used by the mapping editor.
 import "./app/views/pages/MappingEditor/SilkStore/silkStore";
@@ -17,17 +20,17 @@ import "./language";
 
 Object.freeze(Object.prototype);
 
-const bootstrapPlugins = (plugins) => plugins.map((plugin) => createPlugin(plugin));
-
-const bootstrapApp = (routes: IRouteProps[], externalRoutes) => {
-    const store = configureStore(configs.dev);
+const bootstrapApp = () => {
     const rootDIv = document.getElementById("root");
     if (!rootDIv) return null;
+    const router = createBrowserRouter(workbenchRoutes(appRoutes));
+    const store = configureStore(configs.dev, (to, options) => router.navigate(to, options));
+    synchronizeNavigation(router, store.dispatch);
     const root = createRoot(rootDIv);
     root.render(
         <ErrorBoundary>
             <Provider store={store}>
-                <App routes={routes} externalRoutes={externalRoutes} />
+                <App router={router} />
             </Provider>
         </ErrorBoundary>,
     );
@@ -37,7 +40,7 @@ const bootstrapApp = (routes: IRouteProps[], externalRoutes) => {
 // Register Global Events and properties
 registerGlobalListeners();
 // Bootstrap plugins from settings.js
-const pluginRoutes = bootstrapPlugins(configs.plugins);
+configs.plugins.forEach((plugin) => createPlugin(plugin));
 
 // Bootstrap the React application
-bootstrapApp(appRoutes, pluginRoutes);
+bootstrapApp();

@@ -11,9 +11,8 @@ import MessageHandler from "./components/MessageHandler";
 import { MAPPING_RULE_TYPE_OBJECT, MESSAGES } from "./utils/constants";
 import RemoveMappingRuleDialog from "./elements/RemoveMappingRuleDialog";
 import EventEmitter from "./utils/EventEmitter";
-import { withHistoryHOC } from "./utils/withHistoryHOC";
+import { withRouteNavigation } from "./utils/withRouteNavigation";
 import MappingEditorModal from "./MappingEditorModal";
-import { getHistory } from "../../../../store/configureStore";
 import PromptModal from "../../../../views/shared/projectTaskTabView/PromptModal";
 import { requestValueTypes } from "./HierarchicalMapping.requests";
 import { GlobalMappingEditorContext } from "../contexts/GlobalMappingEditorContext";
@@ -26,7 +25,8 @@ class HierarchicalMapping extends React.Component {
         project: PropTypes.string.isRequired, // Current DI Project
         transformTask: PropTypes.string.isRequired, // Current Transformation
         initialRule: PropTypes.string,
-        history: PropTypes.object,
+        location: PropTypes.object.isRequired,
+        navigate: PropTypes.func.isRequired,
         startFullScreen: PropTypes.bool,
         viewActions: PropTypes.object,
     };
@@ -69,7 +69,7 @@ class HierarchicalMapping extends React.Component {
     }
 
     componentDidUpdate(prevProps, prevState) {
-        const currentSearchQuery = this.props.history.location.search;
+        const currentSearchQuery = this.props.location.search;
         const inTabViewModal = this.props.startFullScreen;
         // Handle the user clicking on the transform task in the breadcrumb navigation. This should navigate to the root rule.
         if (
@@ -82,12 +82,12 @@ class HierarchicalMapping extends React.Component {
             });
         }
         if (prevState.currentRuleId !== this.state.currentRuleId && !_.isEmpty(this.state.currentRuleId)) {
-            const history = getHistory();
             const ruleId = this.state.currentRuleId;
             if (!inTabViewModal) {
-                history.replace({
-                    search: ruleId !== MAPPING_ROOT_RULE_ID ? `?${new URLSearchParams({ ruleId })}` : "",
-                });
+                this.props.navigate(
+                    { search: ruleId !== MAPPING_ROOT_RULE_ID ? `?${new URLSearchParams({ ruleId })}` : "" },
+                    { replace: true },
+                );
             }
         }
         if (prevProps.task !== this.props.task) {
@@ -327,4 +327,4 @@ class HierarchicalMapping extends React.Component {
     }
 }
 
-export default withHistoryHOC(HierarchicalMapping);
+export default withRouteNavigation(HierarchicalMapping);

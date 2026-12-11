@@ -1,12 +1,16 @@
 import qs from "qs";
-import { getLocation, push, replace } from "connected-react-router";
+import { navigateRequested } from "./navigation";
+import { IStore } from "../../typings/IStore";
 import { SERVE_PATH } from "../../../constants/path";
+import { matchWorkbenchRoute } from "../../../appRoutes";
 import { IMetadata } from "@ducks/shared/typings";
 import { ISearchResultsServer } from "@ducks/workspace/typings";
 
 interface IQueryParams {
     [key: string]: any;
 }
+
+type GetNavigationState = () => Pick<IStore, "router">;
 
 export interface IPageLabels {
     pageTitle?: string;
@@ -36,8 +40,8 @@ export const itemTypeToPath = (itemType: string): string => {
 };
 
 const setQueryString = (queryParams: IQueryParams, options: { preserveKeys?: readonly string[] } = {}) => {
-    return (dispatch, getState) => {
-        const location = getLocation(getState());
+    return (dispatch, getState: GetNavigationState) => {
+        const location = getState().router.location;
         const currentQuery = Object.create(null);
         const previousQuery = qs.parse(location.search, { ignoreQueryPrefix: true, comma: true });
         for (const key of options.preserveKeys ?? []) {
@@ -60,7 +64,7 @@ const setQueryString = (queryParams: IQueryParams, options: { preserveKeys?: rea
         const qsStr = `${location.pathname}?${qs.stringify(currentQuery, {
             arrayFormat: "comma",
         })}`;
-        dispatch(push(qsStr));
+        dispatch(navigateRequested({ to: qsStr }));
     };
 };
 
@@ -72,11 +76,7 @@ const setQueryString = (queryParams: IQueryParams, options: { preserveKeys?: rea
  */
 const goToPage = (path: string, pageLabels: IPageLabels = {} as IPageLabels) => {
     return (dispatch) => {
-        dispatch(
-            push(absolutePageUrl(path), {
-                pageLabels: pageLabels,
-            }),
-        );
+        dispatch(navigateRequested({ to: absolutePageUrl(path), options: { state: { pageLabels } } }));
     };
 };
 
@@ -111,27 +111,38 @@ export const taskUrl = (projectId: string, taskType: string, taskId: string): st
 };
 
 const replacePage = (path: string, pageLabels: IPageLabels) => {
-    const isAbsolute = path.startsWith("/");
+    const to = path.startsWith("/") ? path : `${SERVE_PATH}/${path}`;
     return (dispatch) => {
-        dispatch(replace(isAbsolute ? path : SERVE_PATH + "/" + path, { pageLabels: pageLabels }));
+        dispatch(navigateRequested({ to, options: { replace: true, state: { pageLabels } } }));
     };
 };
 
-const updateLocationState = (forPath: string, projectId: string, metaData: IMetadata) => {
-    const newLabels: IPageLabels = Object.create(null);
-    if (projectId) {
-        // Project ID exists, this must be a task
-        newLabels.taskLabel = metaData.label;
-    } else {
-        newLabels.projectLabel = metaData.label;
-    }
-
-    return (dispatch, getState) => {
-        const location = getLocation(getState());
-        if (location.pathname.endsWith(forPath)) {
-            // Only replace page if still on the same page
-            dispatch(replacePage(forPath, newLabels));
+const updateLocationState = (forPath: string, projectId: string | undefined, metaData: IMetadata, taskId?: string) => {
+    return (dispatch, getState: GetNavigationState) => {
+        const location = getState().router.location;
+        if (location.pathname !== absolutePageUrl(forPath)) {
+            return;
         }
+        const params = matchWorkbenchRoute(location.pathname)?.params;
+        if (
+            !params?.projectId ||
+            (projectId && projectId !== params.projectId) ||
+            (taskId && taskId !== params.taskId)
+        ) {
+            return;
+        }
+
+        const label = params.taskId ? "taskLabel" : "projectLabel";
+        const previousState = location.state as { pageLabels?: IPageLabels } | null;
+        dispatch(
+            navigateRequested({
+                to: { pathname: location.pathname, search: location.search, hash: location.hash },
+                options: {
+                    replace: true,
+                    state: { ...previousState, pageLabels: { ...previousState?.pageLabels, [label]: metaData.label } },
+                },
+            }),
+        );
     };
 };
 

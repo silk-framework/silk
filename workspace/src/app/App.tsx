@@ -1,30 +1,21 @@
 import React, { useEffect } from "react";
-import { ConnectedRouter } from "connected-react-router";
-import { useDispatch, ReactReduxContext } from "react-redux";
+import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { useDispatch } from "react-redux";
 
 import { commonOp } from "@ducks/common";
-import RouterOutlet from "./RouterOutlet";
-import { AppDispatch, getHistory } from "./store/configureStore";
-import { IRouteProps } from "./appRoutes";
+import { AppDispatch } from "./store/configureStore";
 import { GlobalContextsWrapper } from "./GlobalContextsWrapper";
 
-interface IProps {
-    routes: IRouteProps[];
-    externalRoutes: any;
-}
-
-export default function App({ externalRoutes, routes }: IProps) {
+export default function App({ router }: { router: ReturnType<typeof createBrowserRouter> }) {
     const dispatch = useDispatch<AppDispatch>();
 
     useEffect(() => {
         dispatch(commonOp.fetchCommonSettingsAsync());
         dispatch(commonOp.fetchExportTypesAsync());
-    }, [commonOp]);
+    }, [dispatch]);
     return (
         <GlobalContextsWrapper>
-            <ConnectedRouter history={getHistory()}>
-                <RouterOutlet routes={routes} />
-            </ConnectedRouter>
+            <RouterProvider router={router} />
         </GlobalContextsWrapper>
     );
 }

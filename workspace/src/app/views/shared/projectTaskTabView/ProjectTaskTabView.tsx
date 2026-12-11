@@ -1,6 +1,7 @@
 import React, { useEffect, useState, Fragment } from "react";
-import { useDispatch, useSelector } from "react-redux";
-import { useHistory } from "react-router";
+import { useSelector } from "react-redux";
+import { BlockerFunction, useNavigate } from "react-router";
+import { useUnsavedChanges } from "../../../UnsavedChanges";
 import { useTranslation } from "react-i18next";
 import locationParser from "query-string";
 import {
@@ -32,7 +33,6 @@ import { IProjectTaskView, IViewActions, pluginRegistry } from "../../plugins/Pl
 import PromptModal from "./PromptModal";
 import ErrorBoundary from "../../../ErrorBoundary";
 import { ProjectTaskTabViewContext } from "./ProjectTaskTabViewContext";
-import { AppDispatch } from "store/configureStore";
 import {
     useForegroundViewContext,
     usePageContextContribution,
@@ -117,8 +117,7 @@ export function ProjectTaskTabView({
     const globalTaskId = useSelector(commonSel.currentTaskIdSelector);
     const projectId = taskViewConfig?.projectId ?? globalProjectId;
     const taskId = taskViewConfig?.taskId ?? globalTaskId;
-    const dispatch = useDispatch<AppDispatch>();
-    const history = useHistory();
+    const navigate = useNavigate();
     const [t, i18n] = useTranslation();
     const tabsId = React.useId();
     const externalLinkDescriptionId = `${tabsId}-external-link-description`;
@@ -137,6 +136,18 @@ export function ProjectTaskTabView({
     const [selectedTask, setSelectedTask] = React.useState<string | undefined>(taskViewConfig?.taskId);
     const [openTabSwitchPrompt, setOpenTabSwitchPrompt] = React.useState<boolean>(false);
     const [unsavedChanges, setUnsavedChanges] = React.useState<boolean>(false);
+    const confirmedTabReplace = React.useRef(false);
+    const blockLeavingTaskTab = React.useCallback<BlockerFunction>(
+        ({ currentLocation, nextLocation, historyAction }) => {
+            if (historyAction === "REPLACE" && confirmedTabReplace.current) {
+                confirmedTabReplace.current = false;
+                return false;
+            }
+            return currentLocation.pathname !== nextLocation.pathname;
+        },
+        [],
+    );
+    useUnsavedChanges(unsavedChanges, t("Metadata.unsavedMetaDataWarning"), blockLeavingTaskTab);
     const [blockedTab, setBlockedTab] = React.useState<IItemLink | string | undefined>(undefined);
     const [blockedClosingModal, setBlockedClosingModal] = React.useState<boolean>(false);
     const viewsAndItemLink: Partial<IProjectTaskView & IItemLink>[] = [...(taskViews ?? []), ...itemLinks];
@@ -335,21 +346,18 @@ export function ProjectTaskTabView({
             setTabRouteChangeRequest(tabRoute?.id);
             const toTaskView = getTaskView(tabRoute?.id);
             const queryToKeep = toTaskView ? extractSearchQuery(toTaskView) : "";
-            !startFullscreen &&
-                dispatch(history.replace(calculateBookmark(tabRoute?.id ?? "", taskId, viewsAndItemLink, queryToKeep)));
+            if (!startFullscreen) {
+                const bookmark = calculateBookmark(tabRoute?.id ?? "", taskId, viewsAndItemLink, queryToKeep);
+                // React Router checks blockers synchronously when starting navigation.
+                confirmedTabReplace.current = overwrite;
+                try {
+                    void navigate(bookmark, { replace: true });
+                } finally {
+                    confirmedTabReplace.current = false;
+                }
+            }
         }
     };
-
-    /** show browser prompt when making route changes except changes with search params */
-    React.useEffect(() => {
-        window.onbeforeunload = () => (unsavedChanges ? true : null);
-        const unBlock = history.block((location) =>
-            !location.search.length && unsavedChanges && !openTabSwitchPrompt
-                ? (t("Metadata.unsavedMetaDataWarning") as string)
-                : undefined,
-        );
-        return () => unBlock();
-    }, [unsavedChanges, openTabSwitchPrompt]);
 
     const getInitialActiveLink = (
         itemLinks: IItemLink[],

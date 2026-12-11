@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
-import { useParams } from "react-router";
+import { useProjectTaskParams } from "../../../hooks/useProjectTaskParams";
 import { useTranslation } from "react-i18next";
 import { Section, Spacing, WorkspaceContent, WorkspaceMain, WorkspaceSide } from "@eccenca/gui-elements";
 import { commonSel } from "@ducks/common";
@@ -14,7 +14,6 @@ import { ArtefactManagementOptions } from "../../shared/ActionsMenu/ArtefactMana
 import Metadata from "../../shared/Metadata";
 import NotFound from "../NotFound";
 import { ProjectForbiddenNotification } from "../../shared/ProjectForbiddenNotification";
-import { ProjectTaskParams } from "../../shared/typings";
 import { TaskActivityOverview } from "../../shared/TaskActivityOverview/TaskActivityOverview";
 import { pluginRegistry, SUPPORTED_PLUGINS } from "../../plugins/PluginRegistry";
 import { DataPreviewProps } from "../../plugins/plugin.types";
@@ -28,7 +27,7 @@ const automaticallyPreviewedDatasets = ["json", "xml", "csv"];
 const noDataPreviewDatasets = ["variableDataset"];
 
 export function Dataset() {
-    const { taskId, projectId } = useParams<ProjectTaskParams>();
+    const { taskId, projectId } = useProjectTaskParams();
     const [t] = useTranslation();
     const [pluginDetails, setPluginDetails] = React.useState<IPluginDetails | undefined>();
     const [notFound, setNotFound] = useState(false);

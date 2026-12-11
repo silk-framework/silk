@@ -7,7 +7,7 @@ import { commonSel } from "@ducks/common";
 
 /** Renders a task's plugin view independent from the task's detail page. */
 export const TaskPluginView = () => {
-    const { taskId, projectId, pluginId, viewId } = useParams<TaskViewParams>();
+    const { taskId, projectId, pluginId, viewId } = useParams<keyof TaskViewParams>();
     const initialSettings = useSelector(commonSel.initialSettingsSelector);
 
     const taskViewPlugins = pluginRegistry.taskViews(pluginId ?? "");

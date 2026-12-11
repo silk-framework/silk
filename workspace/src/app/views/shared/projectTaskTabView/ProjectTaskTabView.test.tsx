@@ -1,8 +1,9 @@
 import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createBrowserHistory } from "history";
-import { Router } from "react-router";
+import { createBrowserRouter } from "react-router";
+import { RouterProvider } from "react-router-dom";
+import { UnsavedChangesProvider } from "../../../UnsavedChanges";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { ProjectTaskTabView } from "./ProjectTaskTabView";
@@ -58,44 +59,47 @@ beforeEach(() => {
     });
 });
 
+const routers: ReturnType<typeof createBrowserRouter>[] = [];
+
 afterEach(() => {
-    window.onbeforeunload = null;
+    routers.splice(0).forEach((router) => router.dispose());
     jest.clearAllMocks();
 });
 
-const renderTabs = (props: Partial<React.ComponentProps<typeof ProjectTaskTabView>> = {}) => {
-    const history = createBrowserHistory();
+const renderTabs = (
+    props: Partial<React.ComponentProps<typeof ProjectTaskTabView>> = {},
+    wrap: (tabs: React.ReactNode) => React.ReactNode = (tabs) => tabs,
+) => {
+    const router = createBrowserRouter([
+        {
+            path: "*",
+            element: (
+                <UnsavedChangesProvider>
+                    {wrap(
+                        <ProjectTaskTabView
+                            taskViewConfig={{ projectId: "project", taskId: "task", pluginId: "workflow" }}
+                            {...props}
+                        />,
+                    )}
+                </UnsavedChangesProvider>
+            ),
+        },
+    ]);
+    routers.push(router);
     const result = render(
         <I18nextProvider i18n={i18n}>
-            <Router history={history}>
-                <ProjectTaskTabView
-                    taskViewConfig={{ projectId: "project", taskId: "task", pluginId: "workflow" }}
-                    {...props}
-                />
-            </Router>
+            <RouterProvider router={router} />
         </I18nextProvider>,
     );
-    return { ...result, history };
+    return { ...result, router };
 };
 
 it("names the fullscreen dialog and transfers modality to its discard confirmation", async () => {
-    const history = createBrowserHistory();
-    const TrackedTabs = () => {
+    const TrackedTabs = ({ children }: React.PropsWithChildren) => {
         const modalContext = useModalContext();
-        return (
-            <ModalContext.Provider value={modalContext}>
-                <I18nextProvider i18n={i18n}>
-                    <Router history={history}>
-                        <ProjectTaskTabView
-                            taskViewConfig={{ projectId: "project", taskId: "task", pluginId: "workflow" }}
-                            handlerRemoveModal={jest.fn()}
-                        />
-                    </Router>
-                </I18nextProvider>
-            </ModalContext.Provider>
-        );
+        return <ModalContext.Provider value={modalContext}>{children}</ModalContext.Provider>;
     };
-    render(<TrackedTabs />);
+    renderTabs({ handlerRemoveModal: jest.fn() }, (tabs) => <TrackedTabs>{tabs}</TrackedTabs>);
     const dialog = await screen.findByRole("dialog", { name: "Workflow editor" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     fireEvent.click(screen.getByRole("button", { name: "Make changes" }));
@@ -183,7 +187,7 @@ it("keeps a single inline view and external links available without a tablist", 
 
 it("supports arrow-key focus, Enter/Space activation and tabbing into the panel", async () => {
     const user = userEvent.setup();
-    const { history } = renderTabs();
+    renderTabs();
     const editor = await screen.findByRole("tab", { name: "Workflow editor", selected: true });
     editor.focus();
     await act(() => user.keyboard("{ArrowRight}"));
@@ -193,7 +197,7 @@ it("supports arrow-key focus, Enter/Space activation and tabbing into the panel"
     await act(() => user.keyboard("{Enter}"));
     expect(report).toHaveAttribute("aria-selected", "true");
     expect(editor).toHaveAttribute("aria-selected", "false");
-    expect(history.location.pathname).toBe("/projects/project/task/task/report");
+    expect(window.location.pathname).toBe("/projects/project/task/task/report");
     expect(screen.getByRole("tabpanel", { name: "Workflow report" })).toHaveTextContent("Report content");
     await act(() => user.keyboard("{ArrowLeft} "));
     expect(editor).toHaveAttribute("aria-selected", "true");
@@ -223,6 +227,80 @@ it("preserves the selected tab until an unsaved-change switch is confirmed", asy
         expect(screen.getByRole("tab", { name: "Workflow report" })).toHaveAttribute("aria-selected", "true"),
     );
 });
+
+it("guards browser Back while the tab discard dialog is pending", async () => {
+    const editorPath = window.location.pathname;
+    window.history.replaceState({ idx: 0 }, "", "/projects/other?context=chat");
+    window.history.pushState({ idx: 1 }, "", editorPath);
+    const confirm = jest.spyOn(window, "confirm").mockReturnValue(false);
+
+    try {
+        renderTabs();
+        fireEvent.click(await screen.findByRole("button", { name: "Make changes" }));
+        fireEvent.click(screen.getByRole("tab", { name: "Workflow report" }));
+        await screen.findByRole("alertdialog", { name: "Warning" });
+
+        act(() => window.history.back());
+
+        await waitFor(() => {
+            expect(confirm).toHaveBeenCalledTimes(1);
+            expect(window.location.pathname).toBe(editorPath);
+        });
+        expect(screen.getByRole("tab", { name: "Workflow editor", selected: true })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Proceed" }));
+        await screen.findByRole("tab", { name: "Workflow report", selected: true });
+        expect(window.location.pathname).toBe("/projects/project/task/task/report");
+        expect(confirm).toHaveBeenCalledTimes(1);
+    } finally {
+        confirm.mockRestore();
+    }
+});
+
+it("allows adding and clearing a query on the current dirty editor without prompting", async () => {
+    const confirm = jest.spyOn(window, "confirm").mockReturnValue(false);
+    const { router } = renderTabs();
+    try {
+        fireEvent.click(await screen.findByRole("button", { name: "Make changes" }));
+        const editorPath = window.location.pathname;
+
+        await act(() => router.navigate(`${editorPath}?context=chat`));
+        expect(window.location.pathname).toBe(editorPath);
+        expect(window.location.search).toBe("?context=chat");
+
+        await act(() => router.navigate(editorPath, { replace: true }));
+        expect(window.location.pathname).toBe(editorPath);
+        expect(window.location.search).toBe("");
+        expect(confirm).not.toHaveBeenCalled();
+    } finally {
+        confirm.mockRestore();
+    }
+});
+
+it.each(["", "?context=chat"])(
+    "requires confirmation before leaving a dirty editor with destination query %p",
+    async (search) => {
+        const confirm = jest.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+        const { router } = renderTabs();
+        try {
+            fireEvent.click(await screen.findByRole("button", { name: "Make changes" }));
+            const editorPath = window.location.pathname;
+            const destination = `/projects/other${search}`;
+
+            await act(() => router.navigate(destination));
+            expect(confirm).toHaveBeenCalledTimes(1);
+            expect(window.location.pathname).toBe(editorPath);
+            expect(screen.getByRole("tab", { name: "Workflow editor", selected: true })).toBeInTheDocument();
+
+            await act(() => router.navigate(destination));
+            expect(confirm).toHaveBeenCalledTimes(2);
+            expect(window.location.pathname).toBe("/projects/other");
+            expect(window.location.search).toBe(search);
+        } finally {
+            confirm.mockRestore();
+        }
+    },
+);
 
 it("does not render an unused external-link description, and keeps the iframe mounted", async () => {
     jest.mocked(pluginRegistry.taskViews).mockReturnValue([]);

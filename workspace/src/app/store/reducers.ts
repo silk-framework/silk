@@ -7,13 +7,11 @@ import { Reducer, Action } from "redux";
 import { IStore } from "./typings/IStore";
 import error from "@ducks/error";
 
-const reducers = (history): Reducer<IStore, Action> => {
-    return combineReducers({
-        common: common.reducer,
-        workspace,
-        error: error,
-        router: routerReducers(history),
-    });
-};
+const reducers: Reducer<IStore, Action> = combineReducers({
+    common: common.reducer,
+    workspace,
+    error,
+    router: routerReducers,
+});
 
 export default reducers;

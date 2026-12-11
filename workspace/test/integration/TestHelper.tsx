@@ -1,9 +1,10 @@
-import React from "react";
-import { createBrowserHistory, createMemoryHistory, History, LocationState } from "history";
-import { Provider } from "react-redux";
+import React, { useLayoutEffect, useMemo, useState } from "react";
+import { createBrowserHistory, History, LocationState } from "history";
+import { Provider, useDispatch } from "react-redux";
+import { NavigationType, Navigator, Router } from "react-router";
 import { configureStore } from "@reduxjs/toolkit";
 import rootReducer from "../../src/app/store/reducers";
-import { ConnectedRouter, routerMiddleware } from "connected-react-router";
+import { locationChanged, navigationMiddleware, WorkbenchRouterState } from "../../src/app/store/ducks/router/navigation";
 import { AxiosMockQueueItem, AxiosMockRequestCriteria, AxiosMockType, HttpResponse } from "jest-mock-axios";
 import mockAxios from "../__mocks__/axios";
 import { CONTEXT_PATH, SERVE_PATH } from "../../src/app/constants/path";
@@ -16,12 +17,10 @@ import { CLASSPREFIX as eccgui } from "@eccenca/gui-elements";
 import { AxiosError } from "axios";
 
 interface IMockValues {
-    history: History;
     useParams: Record<string, string>;
 }
 
 const mockValues: IMockValues = {
-    history: createMemoryHistory(),
     useParams: {
         projectId: "Set me via TestHelper.setUseParams!",
         taskId: "Set me via TestHelper.setUseParams!",
@@ -38,15 +37,6 @@ jest.mock("@codemirror/language", () => ({
     ...jest.requireActual("@codemirror/language"),
 }));
 
-// Mock global history object
-jest.mock("../../src/app/store/configureStore", () => {
-    return {
-        getHistory: jest.fn().mockImplementation(() => {
-            return mockValues.history;
-        }),
-    };
-});
-
 // Mock useParams hook
 jest.mock("react-router", () => ({
     ...jest.requireActual("react-router"), // use actual for all non-hook parts
@@ -56,30 +46,54 @@ jest.mock("react-router", () => ({
     }),
 }));
 
-/** Creates the Redux store.
- *
- * @param history      The initial history.
- * @param initialState
- */
+const navigationTypes: Record<WorkbenchRouterState["action"], NavigationType> = {
+    POP: NavigationType.Pop,
+    PUSH: NavigationType.Push,
+    REPLACE: NavigationType.Replace,
+};
+
+function historySnapshot(history: History<LocationState>): WorkbenchRouterState {
+    return {
+        location: { ...history.location, key: history.location.key ?? "default" },
+        action: history.action,
+    };
+}
+
+/** Keeps the v4 history fixtures used by existing tests behind a v7 router. */
+function TestRouter({ history, children }: React.PropsWithChildren<{ history: History<LocationState> }>) {
+    const dispatch = useDispatch();
+    const [snapshot, setSnapshot] = useState(() => historySnapshot(history));
+    const navigator = useMemo<Navigator>(() => ({
+        createHref: (to) => history.createHref(typeof to === "string" ? { pathname: to } : to),
+        go: history.go,
+        push: (to, state) => history.push(to, state),
+        replace: (to, state) => history.replace(to, state),
+    }), [history]);
+    useLayoutEffect(() => history.listen(() => {
+        const next = historySnapshot(history);
+        dispatch(locationChanged(next));
+        setSnapshot(next);
+    }), [dispatch, history]);
+    return (
+        <Router location={snapshot.location} navigationType={navigationTypes[snapshot.action]} navigator={navigator}>
+            {children}
+        </Router>
+    );
+}
+
 export const createStore = (history: History<LocationState>, initialState: RecursivePartial<IStore>) => {
-    const root = rootReducer(history);
-    const middleware = [routerMiddleware(history)];
-
-    // Get the initial state (defaults) of the store
-    // FIXME: Is there a better way to get the initial state of the store?
-    const tempStore = configureStore({
-        reducer: root,
-        middleware: (getDefaultMiddleWare) => getDefaultMiddleWare({ serializableCheck: false }).concat(middleware),
+    const middleware = navigationMiddleware((to, options) => {
+        if (options?.replace) {
+            history.replace(to, options.state);
+        } else {
+            history.push(to, options?.state);
+        }
     });
-
-    const rootState = tempStore.getState();
-    // Patch the state with user supplied state
-    const state = mergeDeepRight(rootState, initialState) as IStore;
-    // Create store with merged state
+    const rootState = rootReducer(undefined, locationChanged(historySnapshot(history)));
     return configureStore({
-        reducer: root,
+        reducer: rootReducer,
         middleware: (getDefaultMiddleWare) => getDefaultMiddleWare({ serializableCheck: false }).concat(middleware),
-        preloadedState: state,
+        preloadedState: mergeDeepRight(rootState, initialState) as IStore,
     });
 };
 
@@ -101,11 +115,10 @@ export const renderWrapper = (
     options = {},
 ): RenderResult => {
     const store = createStore(history, initialState);
-    mockValues.history = history;
     return render(ui, {
         wrapper: ({ children }) => (
             <Provider store={store}>
-                <ConnectedRouter history={history}>{children}</ConnectedRouter>
+                <TestRouter history={history}>{children}</TestRouter>
             </Provider>
         ),
         ...options,
@@ -119,12 +132,10 @@ export const testWrapper = (
     initialState: RecursivePartial<IStore> = {},
 ) => {
     const store = createStore(history, initialState);
-    // Set path name of global mock
-    mockValues.history = history;
 
     return (
         <Provider store={store}>
-            <ConnectedRouter history={history}>{component}</ConnectedRouter>
+            <TestRouter history={history}>{component}</TestRouter>
         </Provider>
     );
 };

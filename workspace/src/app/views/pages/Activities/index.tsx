@@ -26,7 +26,7 @@ import { commonOp } from "@ducks/common";
 import { workspaceOp, workspaceSel } from "@ducks/workspace";
 import { routerSel } from "@ducks/router";
 import ActivityList from "./ActivityList";
-import { useHistory, useParams } from "react-router";
+import { useParams } from "react-router";
 import { SERVE_PATH } from "../../../constants/path";
 import { ProjectTaskParams } from "views/shared/typings";
 import { previewSlice } from "@ducks/workspace/previewSlice";
@@ -36,7 +36,6 @@ import { GlobalTableContext } from "../../../GlobalContextsWrapper";
 const Activities = () => {
     const dispatch = useDispatch<AppDispatch>();
     const { registerError } = useErrorHandler();
-    const history = useHistory();
     const error = useSelector(workspaceSel.errorSelector);
     const path = useSelector(routerSel.pathnameSelector);
     const { textQuery } = useSelector(workspaceSel.appliedFiltersSelector);
@@ -73,7 +72,7 @@ const Activities = () => {
         breadcrumbs,
     });
 
-    const { projectId } = useParams<Partial<ProjectTaskParams>>();
+    const { projectId } = useParams<keyof ProjectTaskParams>();
 
     React.useEffect(() => {
         if (projectId)
@@ -108,7 +107,7 @@ const Activities = () => {
     React.useEffect(() => {
         // Reset the filters, due to redirecting
         dispatch(workspaceOp.resetFilters());
-    }, [location.pathname]);
+    }, [path]);
 
     const tableSettings = globalTableSettings["activities"];
 
@@ -160,7 +159,7 @@ const Activities = () => {
                                         <IconButton
                                             name="item-reload"
                                             text="Reload activities"
-                                            onClick={() => history.go(0)}
+                                            onClick={() => window.location.reload()}
                                         />
                                     </div>
                                 </GridColumn>

@@ -59,7 +59,7 @@ import { ReferenceLinksRemoveModal } from "./modals/ReferenceLinksRemoveModal";
 import { ImportReferenceLinksModal } from "./modals/ImportReferenceLinksModal";
 import { AddReferenceLinkModal } from "./modals/AddReferenceLinkModal";
 import useErrorHandler from "../../../../../hooks/useErrorHandler";
-import { getHistory } from "../../../../../store/configureStore";
+import { useNavigate } from "react-router";
 import { legacyLinkingEndpoint } from "../../../../../utils/getApiEndpoint";
 import { referenceLinksEvaluated } from "../../LinkingRuleEditor.requests";
 import { activityControlScoreProps } from "../../../../shared/RuleEditor/view/evaluation/EvaluationActivityControl";
@@ -88,6 +88,7 @@ const linkingTabs: TabProps[] = [
 
 const LinkingEvaluationTabView: React.FC<LinkingEvaluationTabViewProps> = ({ projectId, linkingTaskId }) => {
     const [t] = useTranslation();
+    const navigate = useNavigate();
     const errorHandler = useErrorHandler();
     const commonSel = useSelector(workspaceSel.commonSelector);
     const evaluationResults = React.useRef<LinkRuleEvaluationResult | undefined>(undefined);
@@ -519,12 +520,12 @@ const LinkingEvaluationTabView: React.FC<LinkingEvaluationTabViewProps> = ({ pro
         }
         manualLinkChange.current = false;
         evaluationResults.current = undefined;
-        const history = getHistory();
-        history.replace({
-            search: `?${new URLSearchParams(tabId ? { showReferenceLinks: "true" } : {})}`,
-        });
+        void navigate(
+            { search: `?${new URLSearchParams(tabId ? { showReferenceLinks: "true" } : {})}` },
+            { replace: true },
+        );
         setShowReferenceLinks(!!tabId);
-    }, []);
+    }, [navigate]);
 
     const resetManualLinkStateFlag = async (originalAction: () => Promise<boolean>) => {
         // Reset when manually running the activities

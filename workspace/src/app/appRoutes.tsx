@@ -1,5 +1,6 @@
-import { RouteProps } from "react-router";
-import { lazy } from "react";
+import { matchRoutes } from "react-router";
+import { ComponentType, lazy } from "react";
+import { getFullRoutePath } from "./utils/routerUtils";
 
 const DashboardPage = lazy(() => import("./views/pages/Workspace"));
 const ProjectPage = lazy(() => import("./views/pages/Project"));
@@ -15,85 +16,86 @@ const Activities = lazy(() => import("./views/pages/Activities"));
 const ProjectChanges = lazy(() => import("./views/pages/ProjectChanges"));
 const DeprecatedPlugins = lazy(() => import("./views/pages/DeprecatedPlugins"));
 
-export interface IRouteProps extends RouteProps {
+export interface IRouteProps {
     /** Path of the route. */
     path: string;
+    component?: ComponentType;
     /** If true then only the component is shown without header etc. */
     componentOnly?: boolean;
+}
+
+export interface WorkbenchRouteMatch {
+    pathname: string;
+    params: { projectId?: string; taskId?: string };
 }
 
 const appRoutes: IRouteProps[] = [
     {
         path: "/",
         component: DashboardPage,
-        exact: true,
     },
     {
         path: "/projects/:projectId",
         component: ProjectPage,
-        exact: true,
     },
     {
         path: "/projects/:projectId/dataset/:taskId/:tab?",
         component: DatasetPage,
-        exact: true,
     },
     {
         path: "/projects/:projectId/workflow/:taskId/:tab?",
         component: WorkflowPage,
-        exact: true,
     },
     {
         path: "/projects/:projectId/transform/:taskId/:tab?",
         component: TransformPage,
-        exact: true,
     },
     {
         path: "/projects/:projectId/linking/:taskId/:tab?",
         component: LinkingPage,
-        exact: true,
     },
     {
         path: "/projects/:projectId/ruleBlock/:taskId/:tab?",
         component: RuleBlockPage,
-        exact: true,
     },
     {
         path: "/projects/:projectId/task/:taskId/:tab?",
         component: TaskPage,
-        exact: true,
     },
     {
         path: "/projects/:projectId/activities",
         component: Activities,
-        exact: true,
     },
     {
         path: "/projects/:projectId/changes",
         component: ProjectChanges,
-        exact: true,
     },
     {
         path: "/activities",
         component: Activities,
-        exact: true,
     },
     {
         path: "/projects/:projectId/item/:pluginId/:taskId/view/:viewId",
         component: TaskPluginView,
-        exact: true,
         componentOnly: true,
     },
     {
         path: "/deprecatedPlugins",
         component: DeprecatedPlugins,
-        exact: true,
     },
     {
         path: "*",
         component: NotFoundPage,
-        exact: false,
     },
 ];
+
+const matchableRoutes = appRoutes.map(({ path }) => ({ path: getFullRoutePath(path === "*" ? "/*" : path) }));
+
+export function matchWorkbenchRoute(pathname: string): WorkbenchRouteMatch | undefined {
+    const match = matchRoutes(matchableRoutes, pathname)?.[0];
+    if (match) {
+        return { pathname, params: match.params };
+    }
+}
 
 export default appRoutes;
