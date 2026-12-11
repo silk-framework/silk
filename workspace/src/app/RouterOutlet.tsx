@@ -20,7 +20,7 @@ export default function RouterOutlet({ routes }: RouterOutletProps) {
         <Suspense fallback={<Loading posGlobal description={t("common.app.loading", "Loading page.")} />}>
             <Switch>
                 {componentOnlyRoutes.map((route) => {
-                    const Component = route.component as React.ComponentType | undefined;
+                    const Component = route.component;
                     return (
                         <Route key={route.path} path={getFullRoutePath(route.path)} exact={route.exact}>
                             {Component && (
@@ -37,7 +37,7 @@ export default function RouterOutlet({ routes }: RouterOutletProps) {
                     <AppLayout>
                         <Switch>
                             {layoutRoutes.map((route) => {
-                                const Component = route.component as React.ComponentType | undefined;
+                                const Component = route.component;
                                 return (
                                     <Route key={route.path} path={getFullRoutePath(route.path)} exact={route.exact}>
                                         {Component && <Component />}

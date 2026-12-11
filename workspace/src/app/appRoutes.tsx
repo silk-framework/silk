@@ -1,5 +1,6 @@
-import { RouteProps } from "react-router";
-import { lazy } from "react";
+import { matchPath } from "react-router";
+import { ComponentType, lazy } from "react";
+import { getFullRoutePath } from "./utils/routerUtils";
 
 const DashboardPage = lazy(() => import("./views/pages/Workspace"));
 const ProjectPage = lazy(() => import("./views/pages/Project"));
@@ -15,11 +16,18 @@ const Activities = lazy(() => import("./views/pages/Activities"));
 const ProjectChanges = lazy(() => import("./views/pages/ProjectChanges"));
 const DeprecatedPlugins = lazy(() => import("./views/pages/DeprecatedPlugins"));
 
-export interface IRouteProps extends RouteProps {
+export interface IRouteProps {
     /** Path of the route. */
     path: string;
+    component?: ComponentType;
+    exact?: boolean;
     /** If true then only the component is shown without header etc. */
     componentOnly?: boolean;
+}
+
+export interface WorkbenchRouteMatch {
+    pathname: string;
+    params: { projectId?: string; taskId?: string };
 }
 
 const appRoutes: IRouteProps[] = [
@@ -95,5 +103,17 @@ const appRoutes: IRouteProps[] = [
         exact: false,
     },
 ];
+
+export function matchWorkbenchRoute(pathname: string): WorkbenchRouteMatch | undefined {
+    for (const route of appRoutes) {
+        const match = matchPath<WorkbenchRouteMatch["params"]>(pathname, {
+            path: getFullRoutePath(route.path),
+            exact: route.exact,
+        });
+        if (match) {
+            return { pathname: match.url, params: match.params };
+        }
+    }
+}
 
 export default appRoutes;

@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { createMemoryHistory } from "history";
 import React from "react";
-import { Router } from "react-router-dom";
+import { Router, useParams } from "react-router-dom";
 
 import RouterOutlet from "./RouterOutlet";
 
@@ -30,6 +30,10 @@ jest.mock("@eccenca/gui-elements", () => {
 
 const FirstPage = () => <div>First page</div>;
 const SecondPage = () => <div>Second page</div>;
+const TaskPage = () => {
+    const { projectId, taskId, tab } = useParams<{ projectId: string; taskId: string; tab?: string }>();
+    return <div>{`${projectId}/${taskId}/${tab ?? "default"}`}</div>;
+};
 
 describe("RouterOutlet", () => {
     it("keeps the application layout mounted when navigating between workspace routes", () => {
@@ -63,5 +67,30 @@ describe("RouterOutlet", () => {
         expect(view.getByText("First page")).toBeInTheDocument();
         expect(view.queryByTestId("persistent-app-layout")).not.toBeInTheDocument();
         expect(view.getByTestId("application-container")).toBeInTheDocument();
+    });
+
+    it("restores the optional task tab on back and forward navigation and renders the Workbench 404", () => {
+        const history = createMemoryHistory({
+            initialEntries: ["/workbench/projects/first/task/example", "/workbench/projects/second/task/example/report"],
+            initialIndex: 1,
+        });
+        const view = render(
+            <Router history={history}>
+                <RouterOutlet
+                    routes={[
+                        { component: TaskPage, exact: true, path: "/projects/:projectId/task/:taskId/:tab?" },
+                        { component: () => <div>Unknown page</div>, path: "*" },
+                    ]}
+                />
+            </Router>,
+        );
+
+        expect(view.getByText("second/example/report")).toBeInTheDocument();
+        act(() => history.goBack());
+        expect(view.getByText("first/example/default")).toBeInTheDocument();
+        act(() => history.goForward());
+        expect(view.getByText("second/example/report")).toBeInTheDocument();
+        act(() => history.push("/workbench/unknown"));
+        expect(view.getByText("Unknown page")).toBeInTheDocument();
     });
 });

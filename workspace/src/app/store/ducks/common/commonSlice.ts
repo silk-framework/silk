@@ -1,10 +1,7 @@
 import { ActionReducerMapBuilder, createAction, createSlice, PayloadAction, WritableDraft } from "@reduxjs/toolkit";
 import { initialCommonState } from "./initialState";
 import { LOCATION_CHANGE } from "connected-react-router";
-import appRoutes from "../../../appRoutes";
-import { matchPath } from "react-router";
-import { getFullRoutePath } from "../../../utils/routerUtils";
-import { getHistory } from "../../configureStore";
+import { matchWorkbenchRoute } from "../../../appRoutes";
 import {
     IPluginOverview,
     IAvailableDataType,
@@ -16,38 +13,12 @@ import {
     ICommonState,
 } from "@ducks/common/typings";
 
-/**
- * @override connect-react-router location change action
- * set projectId and taskId on location change
- */
 const getExtraReducers = (builder: ActionReducerMapBuilder<WritableDraft<ICommonState>>) => {
-    const routerChange = createAction(LOCATION_CHANGE);
-    builder.addCase(routerChange.toString(), (state) => {
-        const { location } = getHistory();
-        const updatedState = {
-            ...state,
-        };
-
-        let match;
-        for (let route of appRoutes) {
-            match = matchPath<{ taskId?: string; projectId?: string }>(location.pathname, {
-                path: getFullRoutePath(route.path),
-                exact: true,
-            });
-
-            if (match) {
-                updatedState.currentProjectId = match.params.projectId || null;
-                updatedState.currentTaskId = match.params.taskId || null;
-                break;
-            }
-        }
-
-        if (!match) {
-            updatedState.currentTaskId = undefined;
-            updatedState.currentProjectId = undefined;
-        }
-
-        return updatedState;
+    const routerChange = createAction<{ location: { pathname: string } }>(LOCATION_CHANGE);
+    builder.addCase(routerChange, (state, { payload }) => {
+        const params = matchWorkbenchRoute(payload.location.pathname)?.params;
+        state.currentProjectId = params?.projectId;
+        state.currentTaskId = params?.taskId;
     });
 };
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, Fragment } from "react";
-import { useDispatch, useSelector } from "react-redux";
+import { useSelector } from "react-redux";
 import { useHistory } from "react-router";
 import { useTranslation } from "react-i18next";
 import locationParser from "query-string";
@@ -32,7 +32,6 @@ import { IProjectTaskView, IViewActions, pluginRegistry } from "../../plugins/Pl
 import PromptModal from "./PromptModal";
 import ErrorBoundary from "../../../ErrorBoundary";
 import { ProjectTaskTabViewContext } from "./ProjectTaskTabViewContext";
-import { AppDispatch } from "store/configureStore";
 import {
     useForegroundViewContext,
     usePageContextContribution,
@@ -117,7 +116,6 @@ export function ProjectTaskTabView({
     const globalTaskId = useSelector(commonSel.currentTaskIdSelector);
     const projectId = taskViewConfig?.projectId ?? globalProjectId;
     const taskId = taskViewConfig?.taskId ?? globalTaskId;
-    const dispatch = useDispatch<AppDispatch>();
     const history = useHistory();
     const [t, i18n] = useTranslation();
     const tabsId = React.useId();
@@ -137,6 +135,7 @@ export function ProjectTaskTabView({
     const [selectedTask, setSelectedTask] = React.useState<string | undefined>(taskViewConfig?.taskId);
     const [openTabSwitchPrompt, setOpenTabSwitchPrompt] = React.useState<boolean>(false);
     const [unsavedChanges, setUnsavedChanges] = React.useState<boolean>(false);
+    const allowConfirmedTabReplace = React.useRef(false);
     const [blockedTab, setBlockedTab] = React.useState<IItemLink | string | undefined>(undefined);
     const [blockedClosingModal, setBlockedClosingModal] = React.useState<boolean>(false);
     const viewsAndItemLink: Partial<IProjectTaskView & IItemLink>[] = [...(taskViews ?? []), ...itemLinks];
@@ -335,21 +334,32 @@ export function ProjectTaskTabView({
             setTabRouteChangeRequest(tabRoute?.id);
             const toTaskView = getTaskView(tabRoute?.id);
             const queryToKeep = toTaskView ? extractSearchQuery(toTaskView) : "";
-            !startFullscreen &&
-                dispatch(history.replace(calculateBookmark(tabRoute?.id ?? "", taskId, viewsAndItemLink, queryToKeep)));
+            if (!startFullscreen) {
+                const bookmark = calculateBookmark(tabRoute?.id ?? "", taskId, viewsAndItemLink, queryToKeep);
+                // History checks its blocker synchronously during replace.
+                allowConfirmedTabReplace.current = overwrite;
+                try {
+                    history.replace(bookmark);
+                } finally {
+                    allowConfirmedTabReplace.current = false;
+                }
+            }
         }
     };
 
-    /** show browser prompt when making route changes except changes with search params */
     React.useEffect(() => {
         window.onbeforeunload = () => (unsavedChanges ? true : null);
-        const unBlock = history.block((location) =>
-            !location.search.length && unsavedChanges && !openTabSwitchPrompt
-                ? (t("Metadata.unsavedMetaDataWarning") as string)
-                : undefined,
-        );
-        return () => unBlock();
-    }, [unsavedChanges, openTabSwitchPrompt]);
+        const unblock = history.block((location, action) => {
+            if (action === "REPLACE" && allowConfirmedTabReplace.current) {
+                allowConfirmedTabReplace.current = false;
+                return;
+            }
+            return location.pathname !== history.location.pathname && unsavedChanges
+                ? t("Metadata.unsavedMetaDataWarning")
+                : undefined;
+        });
+        return unblock;
+    }, [history, t, unsavedChanges]);
 
     const getInitialActiveLink = (
         itemLinks: IItemLink[],

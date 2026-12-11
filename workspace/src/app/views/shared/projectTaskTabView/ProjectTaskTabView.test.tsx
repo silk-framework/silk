@@ -63,8 +63,10 @@ afterEach(() => {
     jest.clearAllMocks();
 });
 
-const renderTabs = (props: Partial<React.ComponentProps<typeof ProjectTaskTabView>> = {}) => {
-    const history = createBrowserHistory();
+const renderTabs = (
+    props: Partial<React.ComponentProps<typeof ProjectTaskTabView>> = {},
+    history = createBrowserHistory(),
+) => {
     const result = render(
         <I18nextProvider i18n={i18n}>
             <Router history={history}>
@@ -223,6 +225,82 @@ it("preserves the selected tab until an unsaved-change switch is confirmed", asy
         expect(screen.getByRole("tab", { name: "Workflow report" })).toHaveAttribute("aria-selected", "true"),
     );
 });
+
+it("guards browser Back while the tab discard dialog is pending", async () => {
+    const history = createBrowserHistory();
+    const editorPath = history.location.pathname;
+    history.replace("/projects/other?context=chat");
+    history.push(editorPath);
+    const confirm = jest.spyOn(window, "confirm").mockReturnValue(false);
+
+    try {
+        renderTabs({}, history);
+        fireEvent.click(await screen.findByRole("button", { name: "Make changes" }));
+        fireEvent.click(screen.getByRole("tab", { name: "Workflow report" }));
+        await screen.findByRole("alertdialog", { name: "Warning" });
+
+        act(() => history.goBack());
+
+        await waitFor(() => {
+            expect(confirm).toHaveBeenCalledTimes(1);
+            expect(window.location.pathname).toBe(editorPath);
+        });
+        expect(history.location.pathname).toBe(editorPath);
+        expect(screen.getByRole("tab", { name: "Workflow editor", selected: true })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Proceed" }));
+        await screen.findByRole("tab", { name: "Workflow report", selected: true });
+        expect(history.location.pathname).toBe("/projects/project/task/task/report");
+        expect(confirm).toHaveBeenCalledTimes(1);
+    } finally {
+        confirm.mockRestore();
+    }
+});
+
+it("allows adding and clearing a query on the current dirty editor without prompting", async () => {
+    const confirm = jest.spyOn(window, "confirm").mockReturnValue(false);
+    const { history } = renderTabs();
+    try {
+        fireEvent.click(await screen.findByRole("button", { name: "Make changes" }));
+        const editorPath = history.location.pathname;
+
+        act(() => history.push(`${editorPath}?context=chat`));
+        expect(history.location.pathname).toBe(editorPath);
+        expect(history.location.search).toBe("?context=chat");
+
+        act(() => history.replace(editorPath));
+        expect(history.location.pathname).toBe(editorPath);
+        expect(history.location.search).toBe("");
+        expect(confirm).not.toHaveBeenCalled();
+    } finally {
+        confirm.mockRestore();
+    }
+});
+
+it.each(["", "?context=chat"])(
+    "requires confirmation before leaving a dirty editor with destination query %p",
+    async (search) => {
+        const confirm = jest.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+        const { history } = renderTabs();
+        try {
+            fireEvent.click(await screen.findByRole("button", { name: "Make changes" }));
+            const editorPath = history.location.pathname;
+            const destination = `/projects/other${search}`;
+
+            act(() => history.push(destination));
+            expect(confirm).toHaveBeenCalledTimes(1);
+            expect(history.location.pathname).toBe(editorPath);
+            expect(screen.getByRole("tab", { name: "Workflow editor", selected: true })).toBeInTheDocument();
+
+            act(() => history.push(destination));
+            expect(confirm).toHaveBeenCalledTimes(2);
+            expect(history.location.pathname).toBe("/projects/other");
+            expect(history.location.search).toBe(search);
+        } finally {
+            confirm.mockRestore();
+        }
+    },
+);
 
 it("does not render an unused external-link description, and keeps the iframe mounted", async () => {
     jest.mocked(pluginRegistry.taskViews).mockReturnValue([]);

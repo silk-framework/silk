@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { matchPath, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { BreadcrumbList, BreadcrumbItemProps } from "@eccenca/gui-elements";
 import { requestProjectMetadata, requestTaskMetadata } from "@ducks/shared/requests";
-import appRoutes from "../../../appRoutes";
+import { matchWorkbenchRoute, WorkbenchRouteMatch } from "../../../appRoutes";
 import { absoluteProjectPath, getFullRoutePath } from "../../../utils/routerUtils";
-import { SERVE_PATH } from "../../../constants/path";
 
 export function fetchBreadcrumbs(WrappedComponent) {
     // Valid breadcrumb IDs
@@ -19,25 +18,15 @@ export function fetchBreadcrumbs(WrappedComponent) {
         const [t] = useTranslation();
 
         useEffect(() => {
-            const match = appRoutes
-                .map((route) =>
-                    matchPath(location.pathname, {
-                        path: getFullRoutePath(route.path),
-                        exact: route.exact,
-                    }),
-                )
-                .filter(Boolean);
+            const match = matchWorkbenchRoute(location.pathname);
 
+            setBreadcrumbs([]);
             if (match) {
-                // Remove breadcrumbs on navigation before reloading, else they will lag behind
-                setBreadcrumbs([]);
-
                 updateBreadCrumbs(match);
             }
         }, [location.pathname, location.state]);
 
-        const updateBreadCrumbs = async (match) => {
-            const { params = {}, url }: any = match[0];
+        const updateBreadCrumbs = async ({ params, pathname }: WorkbenchRouteMatch) => {
 
             const labelFunction = labelForBreadCrumb(params);
             const updatedBread = [
@@ -56,7 +45,7 @@ export function fetchBreadcrumbs(WrappedComponent) {
             }
             if (params.taskId) {
                 updatedBread.push({
-                    href: url,
+                    href: pathname,
                     // text: params.taskId,
                     text: await labelFunction("taskId"),
                 });
