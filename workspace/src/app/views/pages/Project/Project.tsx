@@ -157,6 +157,7 @@ const Project = () => {
                                 </GridColumn>
                                 <GridColumn>
                                     <SearchBar
+                                        key={projectId}
                                         textQuery={effectiveSearchQuery}
                                         sorters={sorters}
                                         onSearch={handleSearch}

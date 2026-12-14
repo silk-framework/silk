@@ -144,6 +144,7 @@ const Activities = () => {
                                     <div style={{ display: "flex", alignItems: "center" }}>
                                         <div style={{ width: "100%" }}>
                                             <SearchBar
+                                                key={projectId}
                                                 focusOnCreation
                                                 textQuery={effectiveSearchQuery}
                                                 sorters={sorters}

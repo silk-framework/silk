@@ -28,22 +28,39 @@ export const useSearch = ({
         finishedQuery: undefined,
     });
 
+    const currentOnSearch = React.useRef(onSearch);
+    currentOnSearch.current = onSearch;
+
     React.useEffect(() => {
         setQuery(searchQuery);
     }, [searchQuery]);
 
-    const debouncedSearch = React.useCallback(
-        debounce(async (query) => {
-            setIsSearching(true);
-            try {
-                await onSearch(query);
-            } catch (err) {
-            } finally {
-                setIsSearching(false);
-                searchState.current.finishedQuery = query;
-            }
-        }, delay),
-        []
+    const debouncedSearch = React.useMemo(
+        () =>
+            debounce(async (query) => {
+                setIsSearching(true);
+                try {
+                    await currentOnSearch.current(query);
+                } catch (err) {
+                } finally {
+                    setIsSearching(false);
+                    searchState.current.finishedQuery = query;
+                }
+            }, delay),
+        [delay],
+    );
+
+    React.useEffect(() => () => debouncedSearch.cancel(), [debouncedSearch]);
+
+    /** Searches right away, replacing a pending search. */
+    const searchNow = React.useCallback(
+        (query: string) => {
+            debouncedSearch.cancel();
+            searchState.current.currentQueryString = query;
+            searchState.current.finishedQuery = query;
+            currentOnSearch.current(query);
+        },
+        [debouncedSearch],
     );
 
     const searchPending = React.useCallback(() => {
@@ -71,12 +88,12 @@ export const useSearch = ({
 
     const onClear = React.useCallback(() => {
         setQuery("");
-        onSearch("");
-    }, []);
+        searchNow("");
+    }, [searchNow]);
 
     const onEnter = React.useCallback(() => {
-        onSearch(query);
-    }, [query]);
+        searchNow(query);
+    }, [query, searchNow]);
 
     return { isSearching, setQuery, query, onChange, onClear, onEnter, searchPending };
 };
