@@ -29,8 +29,10 @@ class InitApiTest extends AnyFlatSpec with IntegrationTestTrait with Matchers wi
   }
 
   it should "return the initial language" in {
-    initFrontendResult(("accept-language" -> "fr-CH, fr;q=0.9, de;q=0.8, en;q=0.7 *;q=0.5")).get("initialLanguage") mustBe Some(JsString("de"))
-    initFrontendResult(("accept-language" -> "fr-CH, fr;q=0.9, *;q=0.5")).get("initialLanguage") mustBe Some(JsString("en"))
+    initFrontendResult("Accept-Language" -> "fr").get("initialLanguage") mustBe Some(JsString("fr"))
+    initFrontendResult("Accept-Language" -> "de;q=0.8, fr-CH;q=0.9, en;q=0.7").get("initialLanguage") mustBe Some(JsString("fr"))
+    initFrontendResult("Accept-Language" -> "it-IT, de;q=0.9, fr;q=0.8").get("initialLanguage") mustBe Some(JsString("de"))
+    initFrontendResult("Accept-Language" -> "it-IT, *;q=0.5").get("initialLanguage") mustBe Some(JsString("en"))
   }
 
   val exampleUrl = "http://example"
