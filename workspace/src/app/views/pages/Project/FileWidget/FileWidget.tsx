@@ -27,7 +27,6 @@ import FileUploadModal from "../../../shared/modals/FileUploadModal";
 import { EmptyFileWidget } from "./EmptyFileWidget";
 import { SearchBar } from "../../../shared/SearchBar/SearchBar";
 import { usePagination } from "@eccenca/gui-elements/src/components/Pagination/Pagination";
-import { commonSel } from "@ducks/common";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { FileRemoveModal } from "../../../shared/modals/FileRemoveModal";
@@ -36,6 +35,7 @@ import { fileValue, IProjectResource } from "@ducks/shared/typings";
 import { AppDispatch } from "store/configureStore";
 import { GlobalTableContext } from "../../../../GlobalContextsWrapper";
 import { SortModifierType } from "@ducks/workspace/typings";
+import { useCurrentProjectTask } from "../../../../hooks/useCurrentProjectTask";
 
 type FileSortColumn = "name" | "modified" | "size";
 
@@ -269,7 +269,7 @@ export const FileWidget = () => {
     const fileWidget = useSelector(workspaceSel.widgetsSelector).files;
     const [textQuery, setTextQuery] = useState("");
     const [paginationResetKey, setPaginationResetKey] = useState(0);
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
 
     const [isOpenDialog, setIsOpenDialog] = useState<boolean>(false);
 

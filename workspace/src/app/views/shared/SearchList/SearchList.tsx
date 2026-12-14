@@ -8,7 +8,8 @@ import CloneModal from "../modals/CloneModal";
 import AppliedFacets from "../../pages/Workspace/AppliedFacets";
 import SearchItem from "./SearchItem";
 import EmptyList from "./EmptyList";
-import { commonOp, commonSel } from "@ducks/common";
+import { commonOp } from "@ducks/common";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 import { ItemDeleteModal } from "../modals/ItemDeleteModal";
 import { routerOp } from "@ducks/router";
 import { ISearchResultsServer } from "@ducks/workspace/typings";
@@ -53,7 +54,7 @@ export function SearchList() {
     const [showCloneModal, setShowCloneModal] = useState(false);
     const [copyToModalOpen, setCopyToModalOpen] = useState<boolean>(false);
     const [showIdentifierOpen, setShowIdentifierOpen] = useState<boolean>(false);
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
     const [t] = useTranslation();
 
     const onDiscardModals = () => {
@@ -104,7 +105,7 @@ export function SearchList() {
             // Deleted project, workspace state may have changed
             dispatch(commonOp.fetchCommonSettingsAsync());
         }
-        dispatch(workspaceOp.fetchListAsync());
+        dispatch(workspaceOp.fetchListAsync({ projectId }));
         onDiscardModals();
     };
 

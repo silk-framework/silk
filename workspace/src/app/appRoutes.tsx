@@ -94,7 +94,7 @@ const matchableRoutes = appRoutes.map(({ path }) => ({ path: getFullRoutePath(pa
 export function matchWorkbenchRoute(pathname: string): WorkbenchRouteMatch | undefined {
     const match = matchRoutes(matchableRoutes, pathname)?.[0];
     if (match) {
-        return { pathname, params: match.params };
+        return { pathname, params: { projectId: match.params.projectId, taskId: match.params.taskId } };
     }
 }
 

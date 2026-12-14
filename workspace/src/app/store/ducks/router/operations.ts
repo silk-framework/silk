@@ -1,6 +1,5 @@
 import qs from "qs";
-import { navigateRequested } from "./navigation";
-import { IStore } from "../../typings/IStore";
+import { WorkbenchThunk } from "./navigation";
 import { SERVE_PATH } from "../../../constants/path";
 import { matchWorkbenchRoute } from "../../../appRoutes";
 import { IMetadata } from "@ducks/shared/typings";
@@ -9,8 +8,6 @@ import { ISearchResultsServer } from "@ducks/workspace/typings";
 interface IQueryParams {
     [key: string]: any;
 }
-
-type GetNavigationState = () => Pick<IStore, "router">;
 
 export interface IPageLabels {
     pageTitle?: string;
@@ -39,9 +36,12 @@ export const itemTypeToPath = (itemType: string): string => {
     }
 };
 
-const setQueryString = (queryParams: IQueryParams, options: { preserveKeys?: readonly string[] } = {}) => {
-    return (dispatch, getState: GetNavigationState) => {
-        const location = getState().router.location;
+const setQueryString = (
+    queryParams: IQueryParams,
+    options: { preserveKeys?: readonly string[] } = {},
+): WorkbenchThunk => {
+    return (_dispatch, _getState, navigation) => {
+        const location = navigation.location();
         const currentQuery = Object.create(null);
         const previousQuery = qs.parse(location.search, { ignoreQueryPrefix: true, comma: true });
         for (const key of options.preserveKeys ?? []) {
@@ -64,7 +64,7 @@ const setQueryString = (queryParams: IQueryParams, options: { preserveKeys?: rea
         const qsStr = `${location.pathname}?${qs.stringify(currentQuery, {
             arrayFormat: "comma",
         })}`;
-        dispatch(navigateRequested({ to: qsStr }));
+        void navigation.navigate(qsStr);
     };
 };
 
@@ -74,9 +74,9 @@ const setQueryString = (queryParams: IQueryParams, options: { preserveKeys?: rea
  *                   be considered an absolute path, else it will be considered as relative to the '/workspace' path.
  * @param pageLabels The labels of the target page, e.g. page title and labels for parts of the breadcrumb.
  */
-const goToPage = (path: string, pageLabels: IPageLabels = {} as IPageLabels) => {
-    return (dispatch) => {
-        dispatch(navigateRequested({ to: absolutePageUrl(path), options: { state: { pageLabels } } }));
+const goToPage = (path: string, pageLabels: IPageLabels = {} as IPageLabels): WorkbenchThunk<void | Promise<void>> => {
+    return (_dispatch, _getState, navigation) => {
+        return navigation.navigate(absolutePageUrl(path), { state: { pageLabels } });
     };
 };
 
@@ -94,7 +94,7 @@ const prependSlash = function (path: string) {
     }
 };
 
-const goToTaskPage = (task: ISearchResultsServer) => {
+const goToTaskPage = (task: ISearchResultsServer): WorkbenchThunk => {
     const { projectId, type, id, label } = task;
     return (dispatch) => {
         dispatch(
@@ -110,16 +110,21 @@ export const taskUrl = (projectId: string, taskType: string, taskId: string): st
     return absolutePageUrl(`projects/${projectId}/${itemTypeToPath(taskType)}/${taskId}`);
 };
 
-const replacePage = (path: string, pageLabels: IPageLabels) => {
+const replacePage = (path: string, pageLabels: IPageLabels): WorkbenchThunk => {
     const to = path.startsWith("/") ? path : `${SERVE_PATH}/${path}`;
-    return (dispatch) => {
-        dispatch(navigateRequested({ to, options: { replace: true, state: { pageLabels } } }));
+    return (_dispatch, _getState, navigation) => {
+        void navigation.navigate(to, { replace: true, state: { pageLabels } });
     };
 };
 
-const updateLocationState = (forPath: string, projectId: string | undefined, metaData: IMetadata, taskId?: string) => {
-    return (dispatch, getState: GetNavigationState) => {
-        const location = getState().router.location;
+const updateLocationState = (
+    forPath: string,
+    projectId: string | undefined,
+    metaData: IMetadata,
+    taskId?: string,
+): WorkbenchThunk => {
+    return (_dispatch, _getState, navigation) => {
+        const location = navigation.location();
         if (location.pathname !== absolutePageUrl(forPath)) {
             return;
         }
@@ -134,14 +139,12 @@ const updateLocationState = (forPath: string, projectId: string | undefined, met
 
         const label = params.taskId ? "taskLabel" : "projectLabel";
         const previousState = location.state as { pageLabels?: IPageLabels } | null;
-        dispatch(
-            navigateRequested({
-                to: { pathname: location.pathname, search: location.search, hash: location.hash },
-                options: {
-                    replace: true,
-                    state: { ...previousState, pageLabels: { ...previousState?.pageLabels, [label]: metaData.label } },
-                },
-            }),
+        void navigation.navigate(
+            { pathname: location.pathname, search: location.search, hash: location.hash },
+            {
+                replace: true,
+                state: { ...previousState, pageLabels: { ...previousState?.pageLabels, [label]: metaData.label } },
+            },
         );
     };
 };

@@ -1,14 +1,14 @@
 import React from "react";
 import { Card, CardHeader, CardTitle, CardOptions, IconButton } from "@eccenca/gui-elements";
 import { useTranslation } from "react-i18next";
-import { useDispatch, useSelector } from "react-redux";
-import { commonSel } from "@ducks/common";
+import { useDispatch } from "react-redux";
 import { routerOp } from "@ducks/router";
 import { SERVE_PATH } from "../../../constants/path";
 import { AppDispatch } from "store/configureStore";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 
 const ActivityInfoWidget = () => {
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
     const dispatch = useDispatch<AppDispatch>();
     const [t] = useTranslation();
 

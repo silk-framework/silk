@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
+import { useDispatch } from "react-redux";
 import { BlockerFunction, useLocation } from "react-router";
 import { useUnsavedChanges } from "../../../UnsavedChanges";
 import { Trans, useTranslation } from "react-i18next";
@@ -30,7 +30,6 @@ import {
     StringPreviewContentBlobToggler,
 } from "@eccenca/gui-elements";
 import { IMetadataUpdatePayload } from "@ducks/shared/typings";
-import { commonSel } from "@ducks/common";
 import { routerOp } from "@ducks/router";
 import { sharedOp } from "@ducks/shared";
 import { Loading } from "../Loading/Loading";
@@ -41,6 +40,7 @@ import { Keyword, Keywords } from "@ducks/workspace/typings";
 import { MultiTagSelect } from "../MultiTagSelect";
 import useHotKey from "../HotKeyHandler/HotKeyHandler";
 import { AppDispatch } from "store/configureStore";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 
 export const getDateData = (dateTime: number | string) => {
     const then = new Date(dateTime);
@@ -62,8 +62,7 @@ export function Metadata(props: IProps) {
     const dispatch = useDispatch<AppDispatch>();
     const { registerError } = useErrorHandler();
 
-    const _projectId = useSelector(commonSel.currentProjectIdSelector);
-    const _taskId = useSelector(commonSel.currentTaskIdSelector);
+    const { projectId: _projectId, taskId: _taskId } = useCurrentProjectTask();
 
     const projectId = props.projectId || _projectId;
     const taskId = props.taskId || _taskId;

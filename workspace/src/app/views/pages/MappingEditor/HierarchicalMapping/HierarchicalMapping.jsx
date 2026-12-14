@@ -19,6 +19,8 @@ import { GlobalMappingEditorContext } from "../contexts/GlobalMappingEditorConte
 
 export const MAPPING_ROOT_RULE_ID = "root";
 
+const hasRuleId = (search) => new URLSearchParams(search).has("ruleId");
+
 class HierarchicalMapping extends React.Component {
     // define property types
     static propTypes = {
@@ -69,13 +71,15 @@ class HierarchicalMapping extends React.Component {
     }
 
     componentDidUpdate(prevProps, prevState) {
-        const currentSearchQuery = this.props.location.search;
         const inTabViewModal = this.props.startFullScreen;
-        // Handle the user clicking on the transform task in the breadcrumb navigation. This should navigate to the root rule.
+        const ruleIdInUrl = hasRuleId(this.props.location.search);
+        // The location prop lags behind a rule click, so only a real removal counts, e.g. a click on the task breadcrumb.
+        const ruleIdRemovedFromUrl = hasRuleId(prevProps.location.search) && !ruleIdInUrl;
+        const noRuleSelected = this.state.currentRuleId === undefined && !ruleIdInUrl;
         if (
+            !inTabViewModal &&
             this.state.currentRuleId !== MAPPING_ROOT_RULE_ID &&
-            !currentSearchQuery.includes("ruleId=") &&
-            !inTabViewModal
+            (ruleIdRemovedFromUrl || noRuleSelected)
         ) {
             this.setState({
                 currentRuleId: MAPPING_ROOT_RULE_ID,

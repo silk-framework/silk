@@ -37,6 +37,7 @@ import {
     useForegroundViewContext,
     usePageContextContribution,
 } from "../../../contexts/ApplicationContextRegistry";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 
 const getBookmark = () => window.location.pathname.split("/").slice(-1)[0];
 
@@ -113,8 +114,7 @@ export function ProjectTaskTabView({
     ...otherProps
 }: IProjectTaskTabView) {
     const initialSettings = useSelector(commonSel.initialSettingsSelector);
-    const globalProjectId = useSelector(commonSel.currentProjectIdSelector);
-    const globalTaskId = useSelector(commonSel.currentTaskIdSelector);
+    const { projectId: globalProjectId, taskId: globalTaskId } = useCurrentProjectTask();
     const projectId = taskViewConfig?.projectId ?? globalProjectId;
     const taskId = taskViewConfig?.taskId ?? globalTaskId;
     const navigate = useNavigate();

@@ -70,6 +70,29 @@ describe("Workbench routes", () => {
         expect(view.getByTestId("application-container")).toBeInTheDocument();
     });
 
+    it("mounts a fresh page when another route renders the same component", async () => {
+        const mounts: string[] = [];
+        const SharedPage = () => {
+            const { projectId } = useParams<"projectId">();
+            React.useEffect(() => {
+                mounts.push(projectId ?? "global");
+            }, []);
+            return <div>{`Activities ${projectId ?? "global"}`}</div>;
+        };
+        const view = renderRoutes(
+            [
+                { component: SharedPage, path: "/projects/:projectId/activities" },
+                { component: SharedPage, path: "/activities" },
+            ],
+            ["/workbench/projects/first/activities"],
+        );
+
+        await act(() => view.router.navigate("/workbench/activities"));
+
+        expect(view.getByText("Activities global")).toBeInTheDocument();
+        expect(mounts).toEqual(["first", "global"]);
+    });
+
     it("restores the optional task tab on back and forward navigation and renders the Workbench 404", async () => {
         const view = renderRoutes(
             [

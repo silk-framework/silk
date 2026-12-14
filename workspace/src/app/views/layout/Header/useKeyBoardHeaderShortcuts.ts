@@ -1,21 +1,22 @@
 import React from "react";
 import { workspaceOp } from "@ducks/workspace";
-import { batch, useDispatch, useSelector } from "react-redux";
+import { batch, useDispatch } from "react-redux";
 import { Mousetrap } from "../../../views/shared/HotKeyHandler/HotKeyHandler";
 import { SERVE_PATH } from "../../../constants/path";
 import { routerOp } from "@ducks/router";
-import { commonOp, commonSel } from "@ducks/common";
+import { commonOp } from "@ducks/common";
 import { DATA_TYPES } from "../../../constants";
 import { uppercaseFirstChar } from "../../../utils/transformers";
 import { useTranslation } from "react-i18next";
 import { absoluteProjectPath } from "../../../utils/routerUtils";
 import { AppDispatch } from "store/configureStore";
 import { ModalContext } from "@eccenca/gui-elements/src/components/Dialog/ModalContext";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 
 export const useKeyboardHeaderShortcuts = () => {
     const dispatch = useDispatch<AppDispatch>();
     const [t] = useTranslation();
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
     const modalContext = React.useContext(ModalContext);
     const currentProjectId = React.useRef<string | undefined>(undefined);
     currentProjectId.current = projectId;

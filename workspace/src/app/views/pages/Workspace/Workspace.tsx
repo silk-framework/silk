@@ -5,11 +5,11 @@ import { workspaceOp, workspaceSel } from "@ducks/workspace";
 import WorkspaceSearch from "./WorkspaceSearch";
 import { Grid, GridColumn, GridRow } from "@eccenca/gui-elements";
 import { EmptyWorkspace } from "./EmptyWorkspace/EmptyWorkspace";
-import { commonOp, commonSel } from "@ducks/common";
+import { commonOp } from "@ducks/common";
+import { useLocation } from "react-router";
 import useErrorHandler from "../../../hooks/useErrorHandler";
 import { previewSlice } from "@ducks/workspace/previewSlice";
 import { AppDispatch } from "store/configureStore";
-import { routerSel } from "@ducks/router";
 import { GlobalTableContext } from "../../../GlobalContextsWrapper";
 
 export function Workspace() {
@@ -18,8 +18,7 @@ export function Workspace() {
 
     const error = useSelector(workspaceSel.errorSelector);
     const isEmptyWorkspace = useSelector(workspaceSel.isEmptyPageSelector);
-    const qs = useSelector(routerSel.routerSearchSelector);
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { pathname, search: qs } = useLocation();
     const { clearSearchResults } = previewSlice.actions;
     const { globalTableSettings } = React.useContext(GlobalTableContext);
     const pagination = useSelector(workspaceSel.paginationSelector);
@@ -34,21 +33,21 @@ export function Workspace() {
      * Get available Datatypes
      */
     useEffect(() => {
-        dispatch(commonOp.fetchAvailableDTypesAsync(projectId));
-    }, []);
+        dispatch(commonOp.fetchAvailableDTypesAsync());
+    }, [dispatch]);
 
     const tableSettings = globalTableSettings["workbench"];
 
     useEffect(() => {
         // Reset the filters, due to redirecting
         dispatch(workspaceOp.resetFilters());
-    }, [location.pathname]);
+    }, [pathname]);
 
     useEffect(() => {
         // Setup the filters from query string
         dispatch(workspaceOp.setupFiltersFromQs(qs));
         // Fetch the list of projects
-        dispatch(workspaceOp.fetchListAsync(tableSettings));
+        dispatch(workspaceOp.fetchListAsync({ tableSettings }));
         return () => {
             dispatch(clearSearchResults());
         };

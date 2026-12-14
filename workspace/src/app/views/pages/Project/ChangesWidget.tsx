@@ -11,16 +11,16 @@ import {
     Notification,
 } from "@eccenca/gui-elements";
 import { useTranslation } from "react-i18next";
-import { useDispatch, useSelector } from "react-redux";
-import { commonSel } from "@ducks/common";
+import { useDispatch } from "react-redux";
 import { routerOp } from "@ducks/router";
 import { SERVE_PATH } from "../../../constants/path";
 import { AppDispatch } from "store/configureStore";
 import { IChangeSummary, requestChangeSummary } from "../ProjectChanges/changesRequests";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 
 /** Links to the change journal of the project and tells its state: the changes awaiting review, or what has been recorded. */
 const ChangesWidget = () => {
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
     const dispatch = useDispatch<AppDispatch>();
     const [t] = useTranslation();
     // The journal's numbers; unknown while they load, or if the request failed

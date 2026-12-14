@@ -1,6 +1,6 @@
 import rootReducer from "./reducers";
 import { configureStore, Middleware } from "@reduxjs/toolkit";
-import { navigationMiddleware } from "@ducks/router/navigation";
+import { WorkbenchNavigation } from "@ducks/router/navigation";
 import { createLogger } from "redux-logger";
 import monitorReducerEnhancer from "./enhancers/monitorPerformanceEnhancer";
 import storeDevEnhancer from "./enhancers/reduxDevEnhancer";
@@ -11,9 +11,9 @@ let store;
 
 export const getStore = () => store;
 
-export default function configStore(options: any, navigate: Parameters<typeof navigationMiddleware>[0]) {
+export default function configStore(options: any, navigation: WorkbenchNavigation) {
     const enhancers: any[] = [];
-    const middleware: Middleware[] = [navigationMiddleware(navigate)];
+    const middleware: Middleware[] = [];
     if (isDevelopment) {
         const { enableStoreDevUtils, monitorPerformance, logReduxActions, logUselessRenders } = options;
         // Enable redux development actions, e.g. reset store
@@ -51,7 +51,8 @@ export default function configStore(options: any, navigate: Parameters<typeof na
 
     store = configureStore({
         reducer: rootReducer,
-        middleware: (getDefaultMiddleware) => getDefaultMiddleware({ serializableCheck: false }).concat(middleware),
+        middleware: (getDefaultMiddleware) =>
+            getDefaultMiddleware({ serializableCheck: false, thunk: { extraArgument: navigation } }).concat(middleware),
         devTools: isDevelopment,
         enhancers: (defaultEnhancers) => defaultEnhancers().concat(enhancers),
     });

@@ -9,7 +9,6 @@ import { workspaceSel } from "@ducks/workspace";
 import qs, { ParsedQs } from "qs";
 import { fetchWarningListAsync, fetchWarningMarkdownAsync } from "@ducks/workspace/widgets/warning.thunk";
 import { fetchResourcesListAsync } from "@ducks/workspace/widgets/file.thunk";
-import { commonSel } from "@ducks/common";
 import { ISearchListRequest, ISearchListResponse, requestSearchList } from "@ducks/workspace/requests";
 import { FetchResponse } from "../../../services/fetch/responseInterceptor";
 import { GlobalTableBaseConfig } from "../../../hooks/useStoreGlobalTableSettings";
@@ -137,16 +136,17 @@ const setupFiltersFromQs = (queryString: string) => {
     };
 };
 
-/**
- * Fetch the search results
- * by provided filters
- */
-const fetchListAsync = (
-    tableSettings: GlobalTableBaseConfig | undefined = undefined,
-    fetcher: ((payload: ISearchListRequest) => Promise<FetchResponse<ISearchListResponse>>) | undefined = undefined,
-    customDefaultLimit: number | undefined = undefined,
-    signal?: AbortSignal,
-) => {
+export interface SearchListScope {
+    /** The project the list belongs to; omitted for the global list. Never taken from the applied filters. */
+    projectId?: string;
+    tableSettings?: GlobalTableBaseConfig;
+    fetcher?: (payload: ISearchListRequest) => Promise<FetchResponse<ISearchListResponse>>;
+    /** Results are ignored once aborted, so a superseded request cannot overwrite a newer list. */
+    signal?: AbortSignal;
+}
+
+/** Fetches the search results of the given scope, with the applied filters, facets, sorting and pagination. */
+const fetchListAsync = ({ projectId, tableSettings, fetcher, signal }: SearchListScope = {}) => {
     return async (dispatch, getState) => {
         if (signal?.aborted) {
             return;
@@ -163,10 +163,9 @@ const fetchListAsync = (
         const appliedFilters = selectors.appliedFiltersSelector(state);
         const appliedFacets = selectors.appliedFacetsSelector(state);
         const sorters = selectors.sortersSelector(state);
-        const projectId = commonSel.currentProjectIdSelector(state);
 
         const body: ISearchListRequest = {
-            limit: customDefaultLimit || tableSettings?.pageSize || limit,
+            limit: tableSettings?.pageSize || limit,
             offset,
         };
 
@@ -182,16 +181,14 @@ const fetchListAsync = (
             body.sortOrder = sorters.applied.sortOrder;
         }
 
-        if (projectId) {
-            body.project = projectId;
-        }
-
-        // get filters
         Object.keys(appliedFilters).forEach((filter) => {
-            if (filter.length) {
+            if (filter.length && filter !== "project") {
                 body[filter] = appliedFilters[filter];
             }
         });
+        if (projectId) {
+            body.project = projectId;
+        }
 
         // get facets
         body.facets = appliedFacets.map((facet) => facet);

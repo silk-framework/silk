@@ -67,6 +67,7 @@ import { PluginDocumentation as ArtefactDocumentation, RelatedPluginDocumentatio
 import { PARAMETER_DOC_PREFIX } from "./ArtefactForms/TaskForm";
 import { AppDispatch } from "store/configureStore";
 import { useForegroundViewContext } from "../../../../contexts/ApplicationContextRegistry";
+import { useCurrentProjectTask } from "../../../../hooks/useCurrentProjectTask";
 
 const projectChangePreservedFields = new Set(["label", "description"]);
 const relatedPluginSwitchPreservedFields = new Set(["label", "description", "tags"]);
@@ -173,7 +174,7 @@ export function CreateArtefactModal() {
     }>({});
     const [infoMessage, setInfoMessage] = useState<InfoMessage | undefined>(undefined);
     const isEmptyWorkspace = useSelector(workspaceSel.isEmptyPageSelector);
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
     const effectiveProjectId = updateExistingTask?.projectId ?? currentProject?.id ?? projectId;
     const externalParameterUpdateMap = React.useRef(
         new Map<string, (value: { value: string; label?: string }) => any>(),

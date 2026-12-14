@@ -1,7 +1,5 @@
-import { ActionReducerMapBuilder, createSlice, PayloadAction, WritableDraft } from "@reduxjs/toolkit";
+import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { initialCommonState } from "./initialState";
-import { locationChanged } from "@ducks/router/navigation";
-import { matchWorkbenchRoute } from "../../../appRoutes";
 import {
     IPluginOverview,
     IAvailableDataType,
@@ -10,16 +8,7 @@ import {
     IInitFrontend,
     IProjectTaskUpdatePayload,
     IArtefactModal,
-    ICommonState,
 } from "@ducks/common/typings";
-
-const getExtraReducers = (builder: ActionReducerMapBuilder<WritableDraft<ICommonState>>) => {
-    builder.addCase(locationChanged, (state, { payload }) => {
-        const params = matchWorkbenchRoute(payload.location.pathname)?.params;
-        state.currentProjectId = params?.projectId;
-        state.currentTaskId = params?.taskId;
-    });
-};
 
 export const commonSlice = createSlice({
     name: "common",
@@ -54,14 +43,6 @@ export const commonSlice = createSlice({
         updateAvailableDTypes: (state, action: PayloadAction<{ fieldName: string; modifier: IAvailableDataType }>) => {
             const { fieldName, modifier } = action.payload;
             state.availableDataTypes[fieldName] = modifier;
-        },
-
-        setProjectId: (state, action: PayloadAction<string>) => {
-            state.currentProjectId = action.payload;
-        },
-
-        setTaskId: (state, action: PayloadAction<string>) => {
-            state.currentTaskId = action.payload;
         },
 
         setError: (state, action: PayloadAction<any>) => {
@@ -151,5 +132,4 @@ export const commonSlice = createSlice({
             state.artefactModal.info = action.payload;
         },
     },
-    extraReducers: (builder) => getExtraReducers(builder),
 });

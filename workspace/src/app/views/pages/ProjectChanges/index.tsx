@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router";
+import { useLocation, useParams } from "react-router";
 import { batch, useDispatch, useSelector } from "react-redux";
 import {
     Divider,
@@ -17,7 +17,6 @@ import {
 } from "@eccenca/gui-elements";
 import { workspaceOp, workspaceSel } from "@ducks/workspace";
 import { commonSel } from "@ducks/common";
-import { routerSel } from "@ducks/router";
 import { filtersSlice } from "@ducks/workspace/filtersSlice";
 import { previewSlice } from "@ducks/workspace/previewSlice";
 import { AppDispatch } from "store/configureStore";
@@ -49,7 +48,7 @@ const ProjectChangesPage = ({ projectId }: { projectId: string }) => {
     const [t] = useTranslation();
     const dispatch = useDispatch<AppDispatch>();
     const { registerError } = useErrorHandler();
-    const qs = useSelector(routerSel.routerSearchSelector) || "";
+    const qs = useLocation().search;
     const highlightConversation = new URLSearchParams(qs).get(HIGHLIGHT_CONVERSATION_PARAM);
     const sorters = useSelector(workspaceSel.sortersSelector);
     const appliedFilters = useSelector(workspaceSel.appliedFiltersSelector);

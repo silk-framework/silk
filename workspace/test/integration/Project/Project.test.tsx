@@ -56,9 +56,6 @@ describe("Project page", () => {
     const testProjectId = "testproject";
     const expectedFile = "file.csv";
     const reducerState = {
-        common: {
-            currentProjectId: testProjectId,
-        },
         workspace: {
             widgets: {
                 isEmptyPage: false,

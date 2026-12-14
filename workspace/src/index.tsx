@@ -12,7 +12,7 @@ import appRoutes from "./app/appRoutes";
 import { workbenchRoutes } from "./app/RouterOutlet";
 import { createPlugin } from "./app/services/pluginApi";
 import configureStore from "./app/store/configureStore";
-import { synchronizeNavigation } from "./app/store/ducks/router/navigation";
+import { routerNavigation } from "./app/store/ducks/router/navigation";
 
 // Register the message-bus handlers used by the mapping editor.
 import "./app/views/pages/MappingEditor/SilkStore/silkStore";
@@ -24,8 +24,7 @@ const bootstrapApp = () => {
     const rootDIv = document.getElementById("root");
     if (!rootDIv) return null;
     const router = createBrowserRouter(workbenchRoutes(appRoutes));
-    const store = configureStore(configs.dev, (to, options) => router.navigate(to, options));
-    synchronizeNavigation(router, store.dispatch);
+    const store = configureStore(configs.dev, routerNavigation(router));
     const root = createRoot(rootDIv);
     root.render(
         <ErrorBoundary>

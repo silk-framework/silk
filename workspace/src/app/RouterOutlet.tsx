@@ -31,13 +31,14 @@ export function workbenchRoutes(routes: IRouteProps[]): RouteObject[] {
         const element =
             Component &&
             (componentOnly ? (
-                <ApplicationContainer monitorDropzonesFor={["application/reactflow", "Files"]}>
+                <ApplicationContainer key={path} monitorDropzonesFor={["application/reactflow", "Files"]}>
                     <ApplicationContent>
                         <Component />
                     </ApplicationContent>
                 </ApplicationContainer>
             ) : (
-                <Component />
+                // React Router reuses an element of the same type across routes; each route starts a fresh page.
+                <Component key={path} />
             ));
         const route: RouteObject = path === "/" ? { index: true, element } : { path: path.replace(/^\//, ""), element };
         (componentOnly ? standaloneRoutes : layoutRoutes).push(route);

@@ -12,6 +12,7 @@ import { commonSlice } from "@ducks/common/commonSlice";
 import { useTranslation } from "react-i18next";
 import useErrorHandler from "../../../hooks/useErrorHandler";
 import useHotKey from "../HotKeyHandler/HotKeyHandler";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 
 interface IProps {
     projectId: string;
@@ -34,7 +35,7 @@ export function TaskConfig(props: IProps) {
     const [loading, setLoading] = useState(false);
     const [labelledTaskData, setLabelledTaskData] = useState<ITaskSchemaAndData | undefined>(undefined);
     const { isOpen } = useSelector(commonSel.artefactModalSelector);
-    const taskId = useSelector(commonSel.currentTaskIdSelector);
+    const { taskId } = useCurrentProjectTask();
     const { cachedArtefactProperties } = useSelector(commonSel.artefactModalSelector);
     const [t] = useTranslation();
 

@@ -155,12 +155,12 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
         const controller = new AbortController();
         searchRequest.current = controller;
         return dispatch(
-            workspaceOp.fetchListAsync(
-                { sortBy, sortOrder, pageSize },
-                (payload) => fetcher(payload, controller.signal),
-                undefined,
-                controller.signal,
-            ),
+            workspaceOp.fetchListAsync({
+                projectId,
+                tableSettings: { sortBy, sortOrder, pageSize },
+                fetcher: (payload) => fetcher(payload, controller.signal),
+                signal: controller.signal,
+            }),
         );
     };
 

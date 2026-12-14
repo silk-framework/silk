@@ -1,10 +1,10 @@
 import React, { useLayoutEffect, useMemo, useState } from "react";
 import { createBrowserHistory, History, LocationState } from "history";
-import { Provider, useDispatch } from "react-redux";
-import { NavigationType, Navigator, Router } from "react-router";
+import { Provider } from "react-redux";
+import { Location, NavigationType, Navigator, Router } from "react-router";
 import { configureStore } from "@reduxjs/toolkit";
 import rootReducer from "../../src/app/store/reducers";
-import { locationChanged, navigationMiddleware, WorkbenchRouterState } from "../../src/app/store/ducks/router/navigation";
+import { WorkbenchNavigation } from "../../src/app/store/ducks/router/navigation";
 import { AxiosMockQueueItem, AxiosMockRequestCriteria, AxiosMockType, HttpResponse } from "jest-mock-axios";
 import mockAxios from "../__mocks__/axios";
 import { CONTEXT_PATH, SERVE_PATH } from "../../src/app/constants/path";
@@ -46,22 +46,41 @@ jest.mock("react-router", () => ({
     }),
 }));
 
-const navigationTypes: Record<WorkbenchRouterState["action"], NavigationType> = {
+const navigationTypes: Record<History["action"], NavigationType> = {
     POP: NavigationType.Pop,
     PUSH: NavigationType.Push,
     REPLACE: NavigationType.Replace,
 };
 
-function historySnapshot(history: History<LocationState>): WorkbenchRouterState {
-    return {
-        location: { ...history.location, key: history.location.key ?? "default" },
-        action: history.action,
-    };
+interface HistorySnapshot {
+    location: Location;
+    action: History["action"];
 }
+
+const historyLocation = (history: History<LocationState>): Location => ({
+    ...history.location,
+    key: history.location.key ?? "default",
+});
+
+const historySnapshot = (history: History<LocationState>): HistorySnapshot => ({
+    location: historyLocation(history),
+    action: history.action,
+});
+
+/** Lets thunks read and change the v4 history fixture as they would the application router. */
+const historyNavigation = (history: History<LocationState>): WorkbenchNavigation => ({
+    location: () => historyLocation(history),
+    navigate: (to, options) => {
+        if (options?.replace) {
+            history.replace(to, options.state);
+        } else {
+            history.push(to, options?.state);
+        }
+    },
+});
 
 /** Keeps the v4 history fixtures used by existing tests behind a v7 router. */
 function TestRouter({ history, children }: React.PropsWithChildren<{ history: History<LocationState> }>) {
-    const dispatch = useDispatch();
     const [snapshot, setSnapshot] = useState(() => historySnapshot(history));
     const navigator = useMemo<Navigator>(() => ({
         createHref: (to) => history.createHref(typeof to === "string" ? { pathname: to } : to),
@@ -69,11 +88,7 @@ function TestRouter({ history, children }: React.PropsWithChildren<{ history: Hi
         push: (to, state) => history.push(to, state),
         replace: (to, state) => history.replace(to, state),
     }), [history]);
-    useLayoutEffect(() => history.listen(() => {
-        const next = historySnapshot(history);
-        dispatch(locationChanged(next));
-        setSnapshot(next);
-    }), [dispatch, history]);
+    useLayoutEffect(() => history.listen(() => setSnapshot(historySnapshot(history))), [history]);
     return (
         <Router location={snapshot.location} navigationType={navigationTypes[snapshot.action]} navigator={navigator}>
             {children}
@@ -82,17 +97,11 @@ function TestRouter({ history, children }: React.PropsWithChildren<{ history: Hi
 }
 
 export const createStore = (history: History<LocationState>, initialState: RecursivePartial<IStore>) => {
-    const middleware = navigationMiddleware((to, options) => {
-        if (options?.replace) {
-            history.replace(to, options.state);
-        } else {
-            history.push(to, options?.state);
-        }
-    });
-    const rootState = rootReducer(undefined, locationChanged(historySnapshot(history)));
+    const rootState = rootReducer(undefined, { type: "@@test/init" });
     return configureStore({
         reducer: rootReducer,
-        middleware: (getDefaultMiddleWare) => getDefaultMiddleWare({ serializableCheck: false }).concat(middleware),
+        middleware: (getDefaultMiddleWare) =>
+            getDefaultMiddleWare({ serializableCheck: false, thunk: { extraArgument: historyNavigation(history) } }),
         preloadedState: mergeDeepRight(rootState, initialState) as IStore,
     });
 };

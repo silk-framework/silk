@@ -24,9 +24,8 @@ import utils from "./ActivitiesUtils";
 import useErrorHandler from "../../../hooks/useErrorHandler";
 import { commonOp } from "@ducks/common";
 import { workspaceOp, workspaceSel } from "@ducks/workspace";
-import { routerSel } from "@ducks/router";
 import ActivityList from "./ActivityList";
-import { useParams } from "react-router";
+import { useLocation, useParams } from "react-router";
 import { SERVE_PATH } from "../../../constants/path";
 import { ProjectTaskParams } from "views/shared/typings";
 import { previewSlice } from "@ducks/workspace/previewSlice";
@@ -37,9 +36,8 @@ const Activities = () => {
     const dispatch = useDispatch<AppDispatch>();
     const { registerError } = useErrorHandler();
     const error = useSelector(workspaceSel.errorSelector);
-    const path = useSelector(routerSel.pathnameSelector);
+    const { pathname: path, search: qs } = useLocation();
     const { textQuery } = useSelector(workspaceSel.appliedFiltersSelector);
-    const qs = useSelector(routerSel.routerSearchSelector);
     const pagination = useSelector(workspaceSel.paginationSelector);
     const sorters = useSelector(workspaceSel.sortersSelector);
     const { clearSearchResults } = previewSlice.actions;
@@ -102,7 +100,7 @@ const Activities = () => {
      */
     React.useEffect(() => {
         dispatch(commonOp.fetchAvailableDTypesAsync(projectId as string));
-    }, []);
+    }, [dispatch, projectId]);
 
     React.useEffect(() => {
         // Reset the filters, due to redirecting
@@ -116,20 +114,17 @@ const Activities = () => {
             batch(() => {
                 // Setup the filters from query string
                 dispatch(workspaceOp.setupFiltersFromQs(qs));
-
-                projectId && dispatch(commonOp.setProjectId(projectId));
-                // Fetch the list of projects
-                dispatch(workspaceOp.fetchListAsync(tableSettings, utils.searchActivities));
+                dispatch(workspaceOp.fetchListAsync({ projectId, tableSettings, fetcher: utils.searchActivities }));
             });
         }
         return () => {
             dispatch(clearSearchResults());
         };
-    }, [pagination.current, tableSettings.sortBy, tableSettings.sortOrder, tableSettings.pageSize, qs]);
+    }, [pagination.current, tableSettings.sortBy, tableSettings.sortOrder, tableSettings.pageSize, qs, projectId]);
 
     /** handle search */
     const handleSearch = (textQuery: string) => {
-        dispatch(workspaceOp.applyFiltersOp({ textQuery, limit: pagination.limit, project: projectId }));
+        dispatch(workspaceOp.applyFiltersOp({ textQuery, limit: pagination.limit }));
     };
 
     return error.status === 404 ? (
