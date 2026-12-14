@@ -141,16 +141,21 @@ export interface SearchListScope {
     projectId?: string;
     tableSettings?: GlobalTableBaseConfig;
     fetcher?: (payload: ISearchListRequest) => Promise<FetchResponse<ISearchListResponse>>;
-    /** Results are ignored once aborted, so a superseded request cannot overwrite a newer list. */
+    /** Results are ignored once aborted, e.g. after the requesting page has unmounted. */
     signal?: AbortSignal;
 }
 
-/** Fetches the search results of the given scope, with the applied filters, facets, sorting and pagination. */
+let latestListRequest = 0;
+
+/** Fetches the search results of the given scope, with the applied filters, facets, sorting and pagination.
+ * All pages share one list, so only the most recent request may update it. */
 const fetchListAsync = ({ projectId, tableSettings, fetcher, signal }: SearchListScope = {}) => {
     return async (dispatch, getState) => {
         if (signal?.aborted) {
             return;
         }
+        const requestId = ++latestListRequest;
+        const isCurrent = () => !signal?.aborted && requestId === latestListRequest;
         dispatch(fetchList());
 
         batch(() => {
@@ -197,7 +202,7 @@ const fetchListAsync = ({ projectId, tableSettings, fetcher, signal }: SearchLis
             const { total, facets, results, sortByProperties } = fetcher
                 ? (await fetcher(body))?.data
                 : await requestSearchList(body);
-            if (signal?.aborted) {
+            if (!isCurrent()) {
                 return;
             }
             batch(() => {
@@ -212,11 +217,11 @@ const fetchListAsync = ({ projectId, tableSettings, fetcher, signal }: SearchLis
                 dispatch(updateSorters(sortByProperties));
             });
         } catch (e) {
-            if (!signal?.aborted) {
+            if (isCurrent()) {
                 dispatch(setError(e));
             }
         } finally {
-            if (!signal?.aborted) {
+            if (isCurrent()) {
                 dispatch(setLoading(false));
             }
         }
