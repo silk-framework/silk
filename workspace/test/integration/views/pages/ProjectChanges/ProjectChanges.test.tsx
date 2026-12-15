@@ -477,6 +477,24 @@ describe("Project changes", () => {
         }
     });
 
+    it("shows no rows of the previous search while a new search loads", async () => {
+        const wrapper = await loadChangeList();
+        clickFoundElement(wrapper, byTestId("change-conversation-5"));
+        await waitFor(() =>
+            checkRequestMade(
+                searchUrl,
+                "POST",
+                { facets: [{ facetId: "changeConversation", type: "keyword", keywordIds: ["conversation-a"] }] },
+                true,
+            ),
+        );
+        expect(wrapper.container.querySelectorAll("tbody tr")).toHaveLength(0);
+        await act(async () => {
+            mockAxios.mockResponseFor({ url: searchUrl }, mockedAxiosResponse({ data: searchAnswer([mappingChange]) }));
+        });
+        await waitFor(() => expect(wrapper.container.querySelectorAll("tbody tr")).toHaveLength(1));
+    });
+
     it("should link to an available companion conversation while preserving journal filters and the hash", async () => {
         const conversationId = "chat 1&two/?#";
         const history = createBrowserHistory();

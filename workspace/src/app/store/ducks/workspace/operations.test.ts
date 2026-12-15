@@ -1,6 +1,7 @@
 import { AxiosResponse } from "axios";
 import { ISearchListRequest, ISearchListResponse } from "@ducks/workspace/requests";
-import { WorkbenchNavigation } from "@ducks/router/navigation";
+import { createMemoryRouter } from "react-router";
+import { routerNavigation, WorkbenchNavigation } from "@ducks/router/navigation";
 import { FetchResponse } from "../../../services/fetch/responseInterceptor";
 import configureStore from "../../configureStore";
 import workspaceOps from "./operations";
@@ -66,5 +67,51 @@ describe("fetchListAsync", () => {
         newer.release("success");
         await newerRequest;
         expect(selectors.isLoadingSelector(store.getState())).toBe(false);
+    });
+});
+
+describe("a change of the search parameters", () => {
+    const storeOnRouter = () => {
+        const router = createMemoryRouter([{ path: "*", element: null }], { initialEntries: ["/workbench"] });
+        return { router, store: configureStore({}, routerNavigation(router)) };
+    };
+    const rows = (store: ReturnType<typeof configureStore>) =>
+        selectors.resultsSelector(store.getState()).map((item) => item.id);
+
+    test("hides the previous results right away when it changes the URL", async () => {
+        const { router, store } = storeOnRouter();
+        await store.dispatch(workspaceOps.fetchListAsync({ fetcher: async () => response("previous") }));
+
+        store.dispatch(workspaceOps.applyFiltersOp({ textQuery: "new" }));
+
+        expect(router.state.location.search).toContain("textQuery=new");
+        expect(rows(store)).toEqual([]);
+        expect(selectors.isLoadingSelector(store.getState())).toBe(true);
+    });
+
+    test("keeps the results when the URL stays the same", async () => {
+        const { router, store } = storeOnRouter();
+        store.dispatch(workspaceOps.applyFiltersOp({ textQuery: "same" }));
+        await store.dispatch(workspaceOps.fetchListAsync({ fetcher: async () => response("current") }));
+        const search = router.state.location.search;
+
+        store.dispatch(workspaceOps.applyFiltersOp({ textQuery: "same" }));
+
+        expect(router.state.location.search).toBe(search);
+        expect(rows(store)).toEqual(["current"]);
+        expect(selectors.isLoadingSelector(store.getState())).toBe(false);
+    });
+
+    test("ignores the answer of a request started before the change", async () => {
+        const { store } = storeOnRouter();
+        const older = heldFetcher();
+        const olderRequest = store.dispatch(workspaceOps.fetchListAsync({ fetcher: older.fetcher }));
+
+        store.dispatch(workspaceOps.applyFiltersOp({ textQuery: "new" }));
+        older.release("success");
+        await olderRequest;
+
+        expect(rows(store)).toEqual([]);
+        expect(selectors.isLoadingSelector(store.getState())).toBe(true);
     });
 });

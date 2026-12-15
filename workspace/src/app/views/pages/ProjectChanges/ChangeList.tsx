@@ -85,18 +85,6 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
     // Until the page has taken the store over, its results are another page's items
     const entries = ready ? results : NO_ENTRIES;
     const isLoading = useSelector(workspaceSel.isLoadingSelector);
-    // The store empties its results while it fetches: the rows of the last answer stay until the next arrives
-    const lastEntries = React.useRef<IChangeEntry[]>(NO_ENTRIES);
-    React.useEffect(() => {
-        if (!isLoading) {
-            lastEntries.current = entries;
-        }
-    }, [isLoading, entries]);
-    const shown = isLoading ? lastEntries.current : entries;
-    const requestConversationMetadata = React.useContext(RequestChangeConversationsContext);
-    React.useEffect(() => {
-        requestConversationMetadata(shown.flatMap((entry) => (entry.conversationId ? [entry.conversationId] : [])));
-    }, [shown, requestConversationMetadata]);
     const error = useSelector(workspaceSel.errorSelector);
     const pagination = useSelector(workspaceSel.paginationSelector);
     const appliedFilters = useSelector(workspaceSel.appliedFiltersSelector);
@@ -110,6 +98,30 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
             ? tableSettings.sortBy
             : undefined;
     const { sortOrder, pageSize } = tableSettings;
+    // The store empties its results while it fetches. A reload of the same search, e.g. after a revert, keeps the rows of
+    // its last answer until the next arrives; a new query, facet, sort or page shows none of the previous rows.
+    const searchKey = JSON.stringify([
+        appliedFilters,
+        appliedFacets,
+        pagination.current,
+        pagination.limit,
+        sortBy,
+        sortOrder,
+        pageSize,
+    ]);
+    const lastAnswer = React.useRef({ searchKey, entries: NO_ENTRIES });
+    const wasLoading = React.useRef(isLoading);
+    React.useEffect(() => {
+        if (!isLoading && (wasLoading.current || lastAnswer.current.searchKey === searchKey)) {
+            lastAnswer.current = { searchKey, entries };
+        }
+        wasLoading.current = isLoading;
+    }, [isLoading, entries, searchKey]);
+    const shown = isLoading && lastAnswer.current.searchKey === searchKey ? lastAnswer.current.entries : entries;
+    const requestConversationMetadata = React.useContext(RequestChangeConversationsContext);
+    React.useEffect(() => {
+        requestConversationMetadata(shown.flatMap((entry) => (entry.conversationId ? [entry.conversationId] : [])));
+    }, [shown, requestConversationMetadata]);
     const [journal, setJournal] = React.useState<IJournalNumbers>({ latestSeq: 0, unreviewed: 0 });
     const [revertEntry, setRevertEntry] = React.useState<IChangeEntry | undefined>(undefined);
     // The entry the pointer is on: its related entries on the page are highlighted with it

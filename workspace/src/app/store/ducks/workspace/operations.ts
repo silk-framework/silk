@@ -4,6 +4,7 @@ import selectors from "./selectors";
 import { filtersSlice } from "./filtersSlice";
 import { previewSlice } from "./previewSlice";
 import { routerOp } from "@ducks/router";
+import { WorkbenchThunk } from "@ducks/router/navigation";
 import { IFacetState, IFiltersState } from "@ducks/workspace/typings";
 import { workspaceSel } from "@ducks/workspace";
 import qs, { ParsedQs } from "qs";
@@ -31,11 +32,22 @@ const { setLoading, setError, fetchList, fetchListSuccess } = previewSlice.actio
 const ARRAY_DELIMITER = "|";
 const VALUE_DELIMITER = ",";
 
-/**
- * Update the search query in url
- */
-const updateQueryString = () => {
-    return (dispatch, getState) => {
+let latestListRequest = 0;
+
+/** Hides the results of a superseded search, and ignores the answers of all requests started before. */
+const supersedeListResults = () => {
+    return (dispatch) => {
+        latestListRequest++;
+        batch(() => {
+            dispatch(fetchList());
+            dispatch(setLoading(true));
+        });
+    };
+};
+
+/** Writes the search parameters into the URL. A changed URL makes the page search again, so its results are hidden. */
+const updateQueryString = (): WorkbenchThunk => {
+    return (dispatch, getState, navigation) => {
         const state = getState();
         const { preservedQueryKeys }: IFiltersState = state.workspace.filters;
 
@@ -50,7 +62,11 @@ const updateQueryString = () => {
             f_keys: appliedFacets.map((o) => o.keywordIds.join(ARRAY_DELIMITER)),
         };
 
+        const previousSearch = navigation.location().search;
         dispatch(routerOp.setQueryString(queryParams, { preserveKeys: preservedQueryKeys }));
+        if (navigation.location().search !== previousSearch) {
+            dispatch(supersedeListResults());
+        }
     };
 };
 
@@ -144,8 +160,6 @@ export interface SearchListScope {
     /** Results are ignored once aborted, e.g. after the requesting page has unmounted. */
     signal?: AbortSignal;
 }
-
-let latestListRequest = 0;
 
 /** Fetches the search results of the given scope, with the applied filters, facets, sorting and pagination.
  * All pages share one list, so only the most recent request may update it. */
