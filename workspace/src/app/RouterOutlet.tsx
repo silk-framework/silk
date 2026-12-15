@@ -1,5 +1,5 @@
-import React, { Suspense } from "react";
-import { Location, matchRoutes, Outlet, RouteObject, useRouteError } from "react-router";
+import React from "react";
+import { Location, matchRoutes, Outlet, RouteObject, useNavigation, useRouteError } from "react-router";
 import { ApplicationContainer, ApplicationContent } from "@eccenca/gui-elements";
 import { useTranslation } from "react-i18next";
 import Loading from "./views/shared/Loading";
@@ -20,8 +20,15 @@ function pageIdentity(pages: { path: string }[], pathname: string): string {
     return JSON.stringify([match.route.path, pageParams]);
 }
 
-function WorkbenchRoot({ pages }: { pages: { path: string }[] }) {
+const PAGE_LOADING_DELAY_MS = 300;
+
+function PageLoading({ delay }: { delay?: number }) {
     const [t] = useTranslation();
+    return <Loading posGlobal delay={delay} description={t("common.app.loading")} />;
+}
+
+function WorkbenchRoot({ pages }: { pages: { path: string }[] }) {
+    const navigation = useNavigation();
     const isSamePage = React.useCallback(
         (current: Location, next: Location) =>
             pageIdentity(pages, current.pathname) === pageIdentity(pages, next.pathname),
@@ -29,9 +36,8 @@ function WorkbenchRoot({ pages }: { pages: { path: string }[] }) {
     );
     return (
         <UnsavedChangesProvider isSamePage={isSamePage}>
-            <Suspense fallback={<Loading posGlobal description={t("common.app.loading")} />}>
-                <Outlet />
-            </Suspense>
+            <Outlet />
+            {navigation.state !== "idle" && <PageLoading delay={PAGE_LOADING_DELAY_MS} />}
         </UnsavedChangesProvider>
     );
 }
@@ -44,20 +50,22 @@ export function workbenchRoutes(routes: IRouteProps[]): RouteObject[] {
     const layoutRoutes: RouteObject[] = [];
     const standaloneRoutes: RouteObject[] = [];
     const pages = matchableRoutes(routes);
-    for (const { path, component: Component, componentOnly } of routes) {
-        const element =
-            Component &&
-            (componentOnly ? (
+    for (const { path, loadPage, componentOnly } of routes) {
+        const lazy = async () => {
+            const { default: Page } = await loadPage();
+            const element = componentOnly ? (
                 <ApplicationContainer key={path} monitorDropzonesFor={["application/reactflow", "Files"]}>
                     <ApplicationContent>
-                        <Component />
+                        <Page />
                     </ApplicationContent>
                 </ApplicationContainer>
             ) : (
                 // React Router reuses an element of the same type across routes; each route starts a fresh page.
-                <Component key={path} />
-            ));
-        const route: RouteObject = path === "/" ? { index: true, element } : { path: path.replace(/^\//, ""), element };
+                <Page key={path} />
+            );
+            return { element };
+        };
+        const route: RouteObject = path === "/" ? { index: true, lazy } : { path: path.replace(/^\//, ""), lazy };
         (componentOnly ? standaloneRoutes : layoutRoutes).push(route);
     }
 
@@ -65,6 +73,7 @@ export function workbenchRoutes(routes: IRouteProps[]): RouteObject[] {
         {
             path: SERVE_PATH,
             element: <WorkbenchRoot pages={pages} />,
+            hydrateFallbackElement: <PageLoading />,
             errorElement: (
                 <ErrorBoundary>
                     <ReportRouteError />

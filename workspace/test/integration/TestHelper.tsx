@@ -70,6 +70,7 @@ const historySnapshot = (history: History<LocationState>): HistorySnapshot => ({
 /** Lets thunks read and change the v4 history fixture as they would the application router. */
 const historyNavigation = (history: History<LocationState>): WorkbenchNavigation => ({
     location: () => historyLocation(history),
+    isNavigating: () => false,
     navigate: (to, options) => {
         if (options?.replace) {
             history.replace(to, options.state);

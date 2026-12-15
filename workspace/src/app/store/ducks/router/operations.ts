@@ -36,11 +36,15 @@ export const itemTypeToPath = (itemType: string): string => {
     }
 };
 
+/** Updates the query of the current page. Does nothing while the page is being left, which it would interrupt. */
 const setQueryString = (
     queryParams: IQueryParams,
     options: { preserveKeys?: readonly string[] } = {},
 ): WorkbenchThunk => {
     return (_dispatch, _getState, navigation) => {
+        if (navigation.isNavigating()) {
+            return;
+        }
         const location = navigation.location();
         const currentQuery = Object.create(null);
         const previousQuery = qs.parse(location.search, { ignoreQueryPrefix: true, comma: true });
@@ -125,7 +129,7 @@ const updateLocationState = (
 ): WorkbenchThunk => {
     return (_dispatch, _getState, navigation) => {
         const location = navigation.location();
-        if (location.pathname !== absolutePageUrl(forPath)) {
+        if (navigation.isNavigating() || location.pathname !== absolutePageUrl(forPath)) {
             return;
         }
         const params = matchWorkbenchRoute(location.pathname)?.params;

@@ -16,7 +16,7 @@ jest.mock("./views/layout/AppLayout/AppLayout", () => {
     };
 });
 
-jest.mock("./views/shared/Loading", () => () => null);
+jest.mock("./views/shared/Loading", () => () => "Loading page");
 
 jest.mock("react-i18next", () => ({
     useTranslation: () => [(key: string, fallback: string) => fallback || key],
@@ -39,6 +39,8 @@ const TaskPage = () => {
     return <div>{`${projectId}/${taskId}/${tab ?? "default"}`}</div>;
 };
 
+const loaded = (Page: React.ComponentType) => async () => ({ default: Page });
+
 function renderRoutes(routes: IRouteProps[], initialEntries: string[]) {
     const router = createMemoryRouter(workbenchRoutes(routes), { initialEntries });
     const view = render(<RouterProvider router={router} />);
@@ -49,11 +51,12 @@ describe("Workbench routes", () => {
     it("keeps the application layout mounted when navigating between workspace routes", async () => {
         const view = renderRoutes(
             [
-                { component: FirstPage, path: "/first" },
-                { component: SecondPage, path: "/second" },
+                { loadPage: loaded(FirstPage), path: "/first" },
+                { loadPage: loaded(SecondPage), path: "/second" },
             ],
             ["/workbench/first"],
         );
+        await view.findByText("First page");
         const initialLayout = view.getByTestId("persistent-app-layout");
 
         await act(() => view.router.navigate("/workbench/second"));
@@ -62,12 +65,12 @@ describe("Workbench routes", () => {
         expect(view.getByTestId("persistent-app-layout")).toBe(initialLayout);
     });
 
-    it("renders component-only routes outside the application layout", () => {
+    it("renders component-only routes outside the application layout", async () => {
         const view = renderRoutes(
-            [{ component: FirstPage, path: "/standalone", componentOnly: true }],
+            [{ loadPage: loaded(FirstPage), path: "/standalone", componentOnly: true }],
             ["/workbench/standalone"],
         );
-        expect(view.getByText("First page")).toBeInTheDocument();
+        expect(await view.findByText("First page")).toBeInTheDocument();
         expect(view.queryByTestId("persistent-app-layout")).not.toBeInTheDocument();
         expect(view.getByTestId("application-container")).toBeInTheDocument();
     });
@@ -83,11 +86,12 @@ describe("Workbench routes", () => {
         };
         const view = renderRoutes(
             [
-                { component: SharedPage, path: "/projects/:projectId/activities" },
-                { component: SharedPage, path: "/activities" },
+                { loadPage: loaded(SharedPage), path: "/projects/:projectId/activities" },
+                { loadPage: loaded(SharedPage), path: "/activities" },
             ],
             ["/workbench/projects/first/activities"],
         );
+        await view.findByText("Activities first");
 
         await act(() => view.router.navigate("/workbench/activities"));
 
@@ -98,19 +102,45 @@ describe("Workbench routes", () => {
     it("restores the optional task tab on back and forward navigation and renders the Workbench 404", async () => {
         const view = renderRoutes(
             [
-                { component: TaskPage, path: "/projects/:projectId/task/:taskId/:tab?" },
-                { component: () => <div>Unknown page</div>, path: "*" },
+                { loadPage: loaded(TaskPage), path: "/projects/:projectId/task/:taskId/:tab?" },
+                { loadPage: loaded(() => <div>Unknown page</div>), path: "*" },
             ],
             ["/workbench/projects/first/task/example", "/workbench/projects/second/task/example/report"],
         );
 
-        expect(view.getByText("second/example/report")).toBeInTheDocument();
+        expect(await view.findByText("second/example/report")).toBeInTheDocument();
         await act(() => view.router.navigate(-1));
         expect(view.getByText("first/example/default")).toBeInTheDocument();
         await act(() => view.router.navigate(1));
         expect(view.getByText("second/example/report")).toBeInTheDocument();
         await act(() => view.router.navigate("/workbench/unknown"));
-        expect(view.getByText("Unknown page")).toBeInTheDocument();
+        expect(await view.findByText("Unknown page")).toBeInTheDocument();
+    });
+
+    it("keeps showing the current page with its location while the next page's code loads", async () => {
+        let loadSecondPage: (page: { default: React.ComponentType }) => void = () => {};
+        const view = renderRoutes(
+            [
+                { loadPage: loaded(FirstPage), path: "/first" },
+                { loadPage: () => new Promise((resolve) => (loadSecondPage = resolve)), path: "/second" },
+            ],
+            ["/workbench/first"],
+        );
+        await view.findByText("First page");
+
+        await act(async () => {
+            void view.router.navigate("/workbench/second");
+        });
+
+        expect(view.getByText("First page")).toBeInTheDocument();
+        expect(view.router.state.location.pathname).toBe("/workbench/first");
+        expect(view.getByText("Loading page")).toBeInTheDocument();
+
+        await act(async () => loadSecondPage({ default: SecondPage }));
+
+        expect(await view.findByText("Second page")).toBeInTheDocument();
+        expect(view.router.state.location.pathname).toBe("/workbench/second");
+        expect(view.queryByText("Loading page")).not.toBeInTheDocument();
     });
 
     it("protects unsaved changes when the page is left, but not when its tab changes", async () => {
@@ -119,9 +149,10 @@ describe("Workbench routes", () => {
             return <TaskPage />;
         };
         const view = renderRoutes(
-            [{ component: ChangedTaskPage, path: "/projects/:projectId/task/:taskId/:tab?" }],
+            [{ loadPage: loaded(ChangedTaskPage), path: "/projects/:projectId/task/:taskId/:tab?" }],
             ["/workbench/projects/first/task/example"],
         );
+        await view.findByText("first/example/default");
         const discardConfirmation = () => document.querySelector('[data-test-id="project-tab-prompt-modal"]');
 
         await act(() => view.router.navigate("/workbench/projects/first/task/example/report"));

@@ -2,17 +2,26 @@ import { createMemoryHistory } from "history";
 import { WorkbenchNavigation } from "./navigation";
 import routerOps from "./operations";
 
-const updateQuery = (
-    search: string,
-    query: Parameters<typeof routerOps.setQueryString>[0],
-    options?: { preserveKeys?: readonly string[] },
-): URL => {
+const testNavigation = (search: string, isNavigating = false) => {
     const history = createMemoryHistory({ initialEntries: [`/workbench?${search}`] });
     const navigate = jest.fn<
         ReturnType<WorkbenchNavigation["navigate"]>,
         Parameters<WorkbenchNavigation["navigate"]>
     >();
-    const navigation: WorkbenchNavigation = { location: () => ({ ...history.location, key: "test" }), navigate };
+    const navigation: WorkbenchNavigation = {
+        location: () => ({ ...history.location, key: "test" }),
+        isNavigating: () => isNavigating,
+        navigate,
+    };
+    return { navigation, navigate };
+};
+
+const updateQuery = (
+    search: string,
+    query: Parameters<typeof routerOps.setQueryString>[0],
+    options?: { preserveKeys?: readonly string[] },
+): URL => {
+    const { navigation, navigate } = testNavigation(search);
     routerOps.setQueryString(query, options)(jest.fn(), jest.fn(), navigation);
     const target: unknown = navigate.mock.calls[0]?.[0];
     if (typeof target !== "string") {
@@ -51,4 +60,10 @@ it("lets explicit empty values remove preserved parameters", () => {
 it("does not restore a preserved parameter that has been removed from the current URL", () => {
     const url = updateQuery("page=1", { page: 2 }, { preserveKeys: ["context"] });
     expect(url.searchParams.has("context")).toBe(false);
+});
+
+it("leaves the query alone while the router changes to another page", () => {
+    const { navigation, navigate } = testNavigation("page=1", true);
+    routerOps.setQueryString({ page: 2 })(jest.fn(), jest.fn(), navigation);
+    expect(navigate).not.toHaveBeenCalled();
 });

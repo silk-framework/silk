@@ -9,6 +9,7 @@ import selectors from "./selectors";
 
 const navigation: WorkbenchNavigation = {
     location: () => ({ pathname: "/workbench", search: "", hash: "", state: null, key: "default" }),
+    isNavigating: () => false,
     navigate: () => undefined,
 };
 

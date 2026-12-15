@@ -48,8 +48,8 @@ const searchActivities = jest.mocked(utils.searchActivities);
 it("scopes every activity request to the rendered project and keeps the global list unscoped", async () => {
     const router = createMemoryRouter(
         workbenchRoutes([
-            { path: "/projects/:projectId/activities", component: Activities },
-            { path: "/activities", component: Activities },
+            { path: "/projects/:projectId/activities", loadPage: async () => ({ default: Activities }) },
+            { path: "/activities", loadPage: async () => ({ default: Activities }) },
         ]),
         { initialEntries: ["/workbench/projects/A/activities?textQuery=etl"] },
     );

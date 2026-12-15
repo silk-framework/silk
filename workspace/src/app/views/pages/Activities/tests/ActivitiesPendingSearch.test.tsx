@@ -39,7 +39,9 @@ describe("Activities search", () => {
 
     it("does not carry a pending search over to another project", async () => {
         const router = createMemoryRouter(
-            workbenchRoutes([{ path: "/projects/:projectId/activities", component: Activities }]),
+            workbenchRoutes([
+                { path: "/projects/:projectId/activities", loadPage: async () => ({ default: Activities }) },
+            ]),
             { initialEntries: ["/workbench/projects/A/activities"] },
         );
         const requests: ISearchListRequest[] = [];
@@ -68,5 +70,44 @@ describe("Activities search", () => {
         expect(requests.filter((body) => body.project === "B")).not.toHaveLength(0);
         expect(requests.filter((body) => body.textQuery)).toEqual([]);
         expect(screen.getByRole("searchbox")).toHaveValue("");
+    });
+
+    it("lets a pending search neither follow nor stop leaving the page while the next page's code loads", async () => {
+        let loadNextPage: (page: { default: React.ComponentType }) => void = () => {};
+        const router = createMemoryRouter(
+            workbenchRoutes([
+                { path: "/projects/:projectId/activities", loadPage: async () => ({ default: Activities }) },
+                {
+                    path: "/next",
+                    loadPage: () => new Promise((resolve) => (loadNextPage = resolve)),
+                },
+            ]),
+            { initialEntries: ["/workbench/projects/A/activities"] },
+        );
+        searchActivities.mockImplementation(async () => {
+            const data: ISearchListResponse = { total: 0, facets: [], results: [], sortByProperties: [] };
+            return new FetchResponse({ data } as AxiosResponse<ISearchListResponse>);
+        });
+        render(
+            <Provider store={configureStore({}, routerNavigation(router))}>
+                <RouterProvider router={router} />
+            </Provider>,
+        );
+        await act(async () => {
+            await jest.runOnlyPendingTimersAsync();
+        });
+
+        fireEvent.change(screen.getByRole("searchbox"), { target: { value: "typed on A" } });
+        await act(async () => {
+            void router.navigate("/workbench/next");
+        });
+        await act(async () => {
+            await jest.advanceTimersByTimeAsync(1000);
+        });
+        await act(async () => loadNextPage({ default: () => <div>Next page</div> }));
+
+        expect(await screen.findByText("Next page")).toBeInTheDocument();
+        expect(router.state.location.pathname).toBe("/workbench/next");
+        expect(router.state.location.search).toBe("");
     });
 });

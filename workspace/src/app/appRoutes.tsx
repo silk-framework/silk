@@ -1,25 +1,12 @@
 import { matchRoutes } from "react-router";
-import { ComponentType, lazy } from "react";
+import { ComponentType } from "react";
 import { matchableRoutes } from "./utils/routerUtils";
-
-const DashboardPage = lazy(() => import("./views/pages/Workspace"));
-const ProjectPage = lazy(() => import("./views/pages/Project"));
-const DatasetPage = lazy(() => import("./views/pages/Dataset"));
-const WorkflowPage = lazy(() => import("./views/pages/Workflow"));
-const TransformPage = lazy(() => import("./views/pages/Transform"));
-const LinkingPage = lazy(() => import("./views/pages/Linking"));
-const RuleBlockPage = lazy(() => import("./views/pages/RuleBlock"));
-const TaskPage = lazy(() => import("./views/pages/Task"));
-const TaskPluginView = lazy(() => import("./views/pages/TaskPluginView/TaskPluginView"));
-const NotFoundPage = lazy(() => import("./views/pages/NotFound"));
-const Activities = lazy(() => import("./views/pages/Activities"));
-const ProjectChanges = lazy(() => import("./views/pages/ProjectChanges"));
-const DeprecatedPlugins = lazy(() => import("./views/pages/DeprecatedPlugins"));
 
 export interface IRouteProps {
     /** Path of the route. */
     path: string;
-    component?: ComponentType;
+    /** Loads the page's code. The router keeps showing the current page until it has loaded. */
+    loadPage: () => Promise<{ default: ComponentType }>;
     /** If true then only the component is shown without header etc. */
     componentOnly?: boolean;
 }
@@ -32,60 +19,60 @@ export interface WorkbenchRouteMatch {
 const appRoutes: IRouteProps[] = [
     {
         path: "/",
-        component: DashboardPage,
+        loadPage: () => import("./views/pages/Workspace"),
     },
     {
         path: "/projects/:projectId",
-        component: ProjectPage,
+        loadPage: () => import("./views/pages/Project"),
     },
     {
         path: "/projects/:projectId/dataset/:taskId/:tab?",
-        component: DatasetPage,
+        loadPage: () => import("./views/pages/Dataset"),
     },
     {
         path: "/projects/:projectId/workflow/:taskId/:tab?",
-        component: WorkflowPage,
+        loadPage: () => import("./views/pages/Workflow"),
     },
     {
         path: "/projects/:projectId/transform/:taskId/:tab?",
-        component: TransformPage,
+        loadPage: () => import("./views/pages/Transform"),
     },
     {
         path: "/projects/:projectId/linking/:taskId/:tab?",
-        component: LinkingPage,
+        loadPage: () => import("./views/pages/Linking"),
     },
     {
         path: "/projects/:projectId/ruleBlock/:taskId/:tab?",
-        component: RuleBlockPage,
+        loadPage: () => import("./views/pages/RuleBlock"),
     },
     {
         path: "/projects/:projectId/task/:taskId/:tab?",
-        component: TaskPage,
+        loadPage: () => import("./views/pages/Task"),
     },
     {
         path: "/projects/:projectId/activities",
-        component: Activities,
+        loadPage: () => import("./views/pages/Activities"),
     },
     {
         path: "/projects/:projectId/changes",
-        component: ProjectChanges,
+        loadPage: () => import("./views/pages/ProjectChanges"),
     },
     {
         path: "/activities",
-        component: Activities,
+        loadPage: () => import("./views/pages/Activities"),
     },
     {
         path: "/projects/:projectId/item/:pluginId/:taskId/view/:viewId",
-        component: TaskPluginView,
+        loadPage: () => import("./views/pages/TaskPluginView/TaskPluginView"),
         componentOnly: true,
     },
     {
         path: "/deprecatedPlugins",
-        component: DeprecatedPlugins,
+        loadPage: () => import("./views/pages/DeprecatedPlugins"),
     },
     {
         path: "*",
-        component: NotFoundPage,
+        loadPage: () => import("./views/pages/NotFound"),
     },
 ];
 
