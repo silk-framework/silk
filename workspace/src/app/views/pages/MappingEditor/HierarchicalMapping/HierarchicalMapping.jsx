@@ -13,7 +13,7 @@ import RemoveMappingRuleDialog from "./elements/RemoveMappingRuleDialog";
 import EventEmitter from "./utils/EventEmitter";
 import { withRouteNavigation } from "./utils/withRouteNavigation";
 import MappingEditorModal from "./MappingEditorModal";
-import PromptModal from "../../../../views/shared/projectTaskTabView/PromptModal";
+import { DiscardChangesDialog } from "../../../../UnsavedChanges";
 import { requestValueTypes } from "./HierarchicalMapping.requests";
 import { GlobalMappingEditorContext } from "../contexts/GlobalMappingEditorContext";
 
@@ -231,7 +231,6 @@ class HierarchicalMapping extends React.Component {
             currentRuleId: this.state.askForDiscard,
         });
         this.toggleAskForDiscard(false);
-        this.props.viewActions.savedChanges && this.props.viewActions.savedChanges(false);
         EventEmitter.emit(MESSAGES.RULE_VIEW.DISCARD_ALL);
     };
 
@@ -280,7 +279,6 @@ class HierarchicalMapping extends React.Component {
                             transformTaskId={this.props.transformTask}
                             containerRuleId={this.state.containerRuleId ?? MAPPING_ROOT_RULE_ID}
                             ruleDefinition={this.state.mappingEditorRuleDefinition}
-                            viewActions={this.props.viewActions}
                             isOpen={showMappingEditor}
                             onClose={() => {
                                 this.setState({
@@ -299,7 +297,7 @@ class HierarchicalMapping extends React.Component {
                             label={elementToDelete.label}
                         />
                     )}
-                    <PromptModal
+                    <DiscardChangesDialog
                         onClose={() => this.toggleAskForDiscard(false)}
                         proceed={this.handleDiscardChanges}
                         isOpen={askForDiscard}

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, Fragment } from "react";
 import { useSelector } from "react-redux";
-import { BlockerFunction, useNavigate } from "react-router";
-import { useUnsavedChanges } from "../../../UnsavedChanges";
+import { useNavigate } from "react-router";
+import { UnsavedChangesBoundary, useUnsavedChangesScope } from "../../../UnsavedChanges";
 import { useTranslation } from "react-i18next";
 import locationParser from "query-string";
 import {
@@ -30,13 +30,9 @@ import { commonSel } from "@ducks/common";
 import Loading from "../Loading";
 import { SERVE_PATH } from "../../../constants/path";
 import { IProjectTaskView, IViewActions, pluginRegistry } from "../../plugins/PluginRegistry";
-import PromptModal from "./PromptModal";
 import ErrorBoundary from "../../../ErrorBoundary";
 import { ProjectTaskTabViewContext } from "./ProjectTaskTabViewContext";
-import {
-    useForegroundViewContext,
-    usePageContextContribution,
-} from "../../../contexts/ApplicationContextRegistry";
+import { useForegroundViewContext, usePageContextContribution } from "../../../contexts/ApplicationContextRegistry";
 import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 
 const getBookmark = () => window.location.pathname.split("/").slice(-1)[0];
@@ -134,22 +130,7 @@ export function ProjectTaskTabView({
     const [tabRouteChangeRequest, setTabRouteChangeRequest] = React.useState<string | undefined>(undefined);
     // To react to task changes
     const [selectedTask, setSelectedTask] = React.useState<string | undefined>(taskViewConfig?.taskId);
-    const [openTabSwitchPrompt, setOpenTabSwitchPrompt] = React.useState<boolean>(false);
-    const [unsavedChanges, setUnsavedChanges] = React.useState<boolean>(false);
-    const confirmedTabReplace = React.useRef(false);
-    const blockLeavingTaskTab = React.useCallback<BlockerFunction>(
-        ({ currentLocation, nextLocation, historyAction }) => {
-            if (historyAction === "REPLACE" && confirmedTabReplace.current) {
-                confirmedTabReplace.current = false;
-                return false;
-            }
-            return currentLocation.pathname !== nextLocation.pathname;
-        },
-        [],
-    );
-    useUnsavedChanges(unsavedChanges, t("Metadata.unsavedMetaDataWarning"), blockLeavingTaskTab);
-    const [blockedTab, setBlockedTab] = React.useState<IItemLink | string | undefined>(undefined);
-    const [blockedClosingModal, setBlockedClosingModal] = React.useState<boolean>(false);
+    const unsavedChangesScope = useUnsavedChangesScope();
     const viewsAndItemLink: Partial<IProjectTaskView & IItemLink>[] = [...(taskViews ?? []), ...itemLinks];
     const inlineTabs = viewsAndItemLink.filter((view) => !view.openInNewTab);
     const showTabs = inlineTabs.length > 1;
@@ -163,18 +144,7 @@ export function ProjectTaskTabView({
     const itemLinkActive = selectedTab != null && typeof selectedTab !== "string";
     const [warnings, setWarnings] = React.useState<string[] | undefined>(undefined);
 
-    const handlerRemoveModalWrapper = React.useCallback(
-        (overwrite = false) => {
-            if (unsavedChanges && !overwrite) {
-                setBlockedClosingModal(true);
-                setOpenTabSwitchPrompt(true); //trigger modal
-            } else {
-                setBlockedClosingModal(false);
-                handlerRemoveModal && handlerRemoveModal();
-            }
-        },
-        [unsavedChanges, handlerRemoveModal],
-    );
+    const closeModal = () => unsavedChangesScope.confirmDiscard(() => handlerRemoveModal?.());
 
     // Either the ID of an IItemLink or the view ID or undefined
     const activeTab: IProjectTaskView | IItemLink | undefined =
@@ -330,33 +300,20 @@ export function ProjectTaskTabView({
     };
 
     // handler for link change. Triggers a tab change request. Actual change is done in useEffect.
-    const changeTab = (tabItem: IItemLink | string, overwrite = false) => {
+    const changeTab = (tabItem: IItemLink | string) => {
         if ((typeof tabItem === "string" ? tabItem : tabItem.id) === selectedTabId) {
             return;
         }
-        if (unsavedChanges && !overwrite) {
-            //trigger modal
-            setOpenTabSwitchPrompt(true);
-            setBlockedTab(tabItem);
-            setBlockedClosingModal(false);
-        } else {
+        unsavedChangesScope.confirmDiscard(() => {
             const tabRoute = getTabRoute(tabItem);
-            setUnsavedChanges(false);
-            setOpenTabSwitchPrompt(false);
             setTabRouteChangeRequest(tabRoute?.id);
             const toTaskView = getTaskView(tabRoute?.id);
             const queryToKeep = toTaskView ? extractSearchQuery(toTaskView) : "";
             if (!startFullscreen) {
                 const bookmark = calculateBookmark(tabRoute?.id ?? "", taskId, viewsAndItemLink, queryToKeep);
-                // React Router checks blockers synchronously when starting navigation.
-                confirmedTabReplace.current = overwrite;
-                try {
-                    void navigate(bookmark, { replace: true });
-                } finally {
-                    confirmedTabReplace.current = false;
-                }
+                void navigate(bookmark, { replace: true });
             }
-        }
+        });
     };
 
     const getInitialActiveLink = (
@@ -441,10 +398,6 @@ export function ProjectTaskTabView({
         return locationParser.stringifyUrl(iframeUrl);
     };
 
-    const viewActionsUnsavedChanges = React.useCallback((status: boolean) => {
-        setUnsavedChanges(status);
-    }, []);
-
     const customModalPreventEvents = React.useMemo(() => {
         const eventHandlers = {
             ...modalPreventEvents,
@@ -470,7 +423,6 @@ export function ProjectTaskTabView({
                 }
             }
         },
-        unsavedChanges: viewActionsUnsavedChanges,
     };
 
     const tabsWidget = (projectId: string | undefined, taskId: string | undefined) => {
@@ -538,7 +490,7 @@ export function ProjectTaskTabView({
                                     text={t("common.action.close")}
                                     aria-label={t("common.action.close")}
                                     tooltipAsTitle
-                                    onClick={() => handlerRemoveModalWrapper()}
+                                    onClick={closeModal}
                                 />
                             ) : (
                                 <IconButton
@@ -616,43 +568,37 @@ export function ProjectTaskTabView({
 
     return (
         <ErrorBoundary>
-            <PromptModal
-                onClose={() => {
-                    setOpenTabSwitchPrompt(false);
-                    setBlockedTab(undefined);
-                }}
-                isOpen={openTabSwitchPrompt}
-                proceed={() =>
-                    blockedClosingModal ? handlerRemoveModalWrapper(true) : blockedTab && changeTab(blockedTab, true)
-                }
-            />
-            {selectedTask === taskId && !!handlerRemoveModal ? (
-                <Modal
-                    size="fullscreen"
-                    isOpen={true}
-                    onClose={() => handlerRemoveModalWrapper()}
-                    wrapperDivProps={customModalPreventEvents}
-                    modalId={modalId}
-                    aria-labelledby={activeTab?.label ? headingId : undefined}
-                    aria-label={title || t("common.words.taskView")}
-                    preventReactFlowEvents={false}
-                >
-                    <ErrorBoundary>{tabsWidget(projectId, taskId)}</ErrorBoundary>
-                </Modal>
-            ) : selectedTask === taskId ? (
-                <section className={"diapp-iframewindow"} {...otherProps}>
-                    <div className="diapp-iframewindow__placeholder">
-                        <Grid>
-                            <GridRow fullHeight={true} />
-                        </Grid>
-                    </div>
-                    <div
-                        className={displayFullscreen ? "diapp-iframewindow--fullscreen" : "diapp-iframewindow--inside"}
+            <UnsavedChangesBoundary scope={unsavedChangesScope}>
+                {selectedTask === taskId && !!handlerRemoveModal ? (
+                    <Modal
+                        size="fullscreen"
+                        isOpen={true}
+                        onClose={closeModal}
+                        wrapperDivProps={customModalPreventEvents}
+                        modalId={modalId}
+                        aria-labelledby={activeTab?.label ? headingId : undefined}
+                        aria-label={title || t("common.words.taskView")}
+                        preventReactFlowEvents={false}
                     >
                         <ErrorBoundary>{tabsWidget(projectId, taskId)}</ErrorBoundary>
-                    </div>
-                </section>
-            ) : null}
+                    </Modal>
+                ) : selectedTask === taskId ? (
+                    <section className={"diapp-iframewindow"} {...otherProps}>
+                        <div className="diapp-iframewindow__placeholder">
+                            <Grid>
+                                <GridRow fullHeight={true} />
+                            </Grid>
+                        </div>
+                        <div
+                            className={
+                                displayFullscreen ? "diapp-iframewindow--fullscreen" : "diapp-iframewindow--inside"
+                            }
+                        >
+                            <ErrorBoundary>{tabsWidget(projectId, taskId)}</ErrorBoundary>
+                        </div>
+                    </section>
+                ) : null}
+            </UnsavedChangesBoundary>
         </ErrorBoundary>
     );
 }

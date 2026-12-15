@@ -126,7 +126,6 @@ const DraggableItem = (props) => {
             onOrderRules={props.onOrderRules}
             updateHistory={updateHistory}
             mapRuleLoading={props.mapRuleLoading}
-            viewActions={props.viewActions}
             {...props}
         />
     );

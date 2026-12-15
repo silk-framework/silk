@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
-import { BlockerFunction, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { useUnsavedChanges } from "../../../UnsavedChanges";
 import { Trans, useTranslation } from "react-i18next";
 import {
@@ -76,11 +76,7 @@ export function Metadata(props: IProps) {
     const [createdTags, setCreatedTags] = React.useState<Partial<Keyword>[]>([]);
     const [selectedTags, setSelectedTags] = React.useState<Keywords>([...(data.tags ?? [])]);
     const [t] = useTranslation();
-    const blockLeavingMetadata = React.useCallback<BlockerFunction>(
-        ({ historyAction }) => isEditing && !loading && historyAction !== "REPLACE",
-        [isEditing, loading],
-    );
-    useUnsavedChanges(unsavedChanges, t("Metadata.unsavedMetaDataWarning"), blockLeavingMetadata);
+    useUnsavedChanges(unsavedChanges && isEditing && !loading);
     const labelInputRef = React.useRef<HTMLInputElement | null>(null);
 
     useHotKey({

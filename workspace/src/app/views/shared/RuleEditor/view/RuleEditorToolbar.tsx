@@ -56,10 +56,7 @@ export const RuleEditorToolbar = () => {
         enabled: !ruleEditorUiContext.modalShown && !hotKeysDisabled,
     });
 
-    useUnsavedChanges(
-        modelContext.unsavedChanges && !ruleEditorContext.viewActions?.unsavedChanges,
-        t("taskViews.ruleEditor.warnings.unsavedChanges"),
-    );
+    useUnsavedChanges(modelContext.unsavedChanges);
 
     React.useEffect(() => {
         const parentWindow = window.parent as Window & {

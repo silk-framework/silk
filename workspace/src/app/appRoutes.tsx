@@ -1,6 +1,6 @@
 import { matchRoutes } from "react-router";
 import { ComponentType, lazy } from "react";
-import { getFullRoutePath } from "./utils/routerUtils";
+import { matchableRoutes } from "./utils/routerUtils";
 
 const DashboardPage = lazy(() => import("./views/pages/Workspace"));
 const ProjectPage = lazy(() => import("./views/pages/Project"));
@@ -89,10 +89,10 @@ const appRoutes: IRouteProps[] = [
     },
 ];
 
-const matchableRoutes = appRoutes.map(({ path }) => ({ path: getFullRoutePath(path === "*" ? "/*" : path) }));
+const appRoutePatterns = matchableRoutes(appRoutes);
 
 export function matchWorkbenchRoute(pathname: string): WorkbenchRouteMatch | undefined {
-    const match = matchRoutes(matchableRoutes, pathname)?.[0];
+    const match = matchRoutes(appRoutePatterns, pathname)?.[0];
     if (match) {
         return { pathname, params: { projectId: match.params.projectId, taskId: match.params.taskId } };
     }

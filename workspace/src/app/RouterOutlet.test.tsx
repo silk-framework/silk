@@ -3,6 +3,7 @@ import React from "react";
 import { createMemoryRouter, RouterProvider, useParams } from "react-router-dom";
 
 import { workbenchRoutes } from "./RouterOutlet";
+import { useUnsavedChanges } from "./UnsavedChanges";
 import { IRouteProps } from "./appRoutes";
 
 jest.mock("./ErrorBoundary", () => ({ __esModule: true, default: ({ children }) => children }));
@@ -24,6 +25,7 @@ jest.mock("react-i18next", () => ({
 jest.mock("@eccenca/gui-elements", () => {
     const react = jest.requireActual("react") as typeof React;
     return {
+        ...jest.requireActual("@eccenca/gui-elements"),
         ApplicationContainer: ({ children }: { children: React.ReactNode }) =>
             react.createElement("div", { "data-testid": "application-container" }, children),
         ApplicationContent: ({ children }: { children: React.ReactNode }) => react.createElement("div", null, children),
@@ -109,5 +111,25 @@ describe("Workbench routes", () => {
         expect(view.getByText("second/example/report")).toBeInTheDocument();
         await act(() => view.router.navigate("/workbench/unknown"));
         expect(view.getByText("Unknown page")).toBeInTheDocument();
+    });
+
+    it("protects unsaved changes when the page is left, but not when its tab changes", async () => {
+        const ChangedTaskPage = () => {
+            useUnsavedChanges(true);
+            return <TaskPage />;
+        };
+        const view = renderRoutes(
+            [{ component: ChangedTaskPage, path: "/projects/:projectId/task/:taskId/:tab?" }],
+            ["/workbench/projects/first/task/example"],
+        );
+        const discardConfirmation = () => document.querySelector('[data-test-id="project-tab-prompt-modal"]');
+
+        await act(() => view.router.navigate("/workbench/projects/first/task/example/report"));
+        expect(view.getByText("first/example/report")).toBeInTheDocument();
+        expect(discardConfirmation()).not.toBeInTheDocument();
+
+        await act(() => view.router.navigate("/workbench/projects/first/task/other"));
+        expect(view.getByText("first/example/report")).toBeInTheDocument();
+        expect(discardConfirmation()).toBeInTheDocument();
     });
 });
