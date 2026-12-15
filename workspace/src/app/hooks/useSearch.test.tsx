@@ -23,6 +23,40 @@ describe("useSearch", () => {
         expect(onSearch).toHaveBeenCalledWith("abc");
     });
 
+    it("does not search for a query it is given, e.g. from the URL", () => {
+        const onSearch = jest.fn();
+        const { result, rerender } = renderHook(({ searchQuery }) => useSearch({ onSearch, searchQuery }), {
+            initialProps: { searchQuery: "from URL" },
+        });
+        finishDelay();
+        rerender({ searchQuery: "other from URL" });
+        finishDelay();
+
+        expect(onSearch).not.toHaveBeenCalled();
+        expect(result.current.query).toBe("other from URL");
+    });
+
+    it("searches for an emptied search field", () => {
+        const onSearch = jest.fn();
+        const { result } = renderHook(() => useSearch({ onSearch, searchQuery: "abc" }));
+
+        type(result, "");
+        finishDelay();
+
+        expect(onSearch.mock.calls).toEqual([[""]]);
+    });
+
+    it("searches for a query changed outside the search field, e.g. cleaned of invisible characters", () => {
+        const onSearch = jest.fn();
+        const { result } = renderHook(() => useSearch({ onSearch, searchQuery: "" }));
+
+        act(() => result.current.changeQuery("cleaned"));
+        finishDelay();
+
+        expect(onSearch.mock.calls).toEqual([["cleaned"]]);
+        expect(result.current.query).toBe("cleaned");
+    });
+
     it("drops a pending search when the search bar unmounts", () => {
         const onSearch = jest.fn();
         const { result, unmount } = renderHook(() => useSearch({ onSearch, searchQuery: "" }));

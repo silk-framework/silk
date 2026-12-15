@@ -3,7 +3,8 @@ import React from "react";
 
 interface SearchHandlerReturnType {
     isSearching: boolean;
-    setQuery: (textQuery: string) => void;
+    /** Changes the query as user input does, searching once the delay has passed. */
+    changeQuery: (textQuery: string) => void;
     query: string;
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
     onClear: () => void;
@@ -67,24 +68,19 @@ export const useSearch = ({
         return searchState.current.currentQueryString !== searchState.current.finishedQuery;
     }, []);
 
-    React.useEffect(() => {
-        let shouldCancel = false;
+    const changeQuery = React.useCallback(
+        (textQuery: string) => {
+            searchState.current.currentQueryString = textQuery;
+            setQuery(textQuery);
+            debouncedSearch(textQuery);
+        },
+        [debouncedSearch],
+    );
 
-        if (!shouldCancel && query) {
-            debouncedSearch(query);
-        }
-
-        return () => {
-            shouldCancel = true;
-        };
-    }, [query]);
-
-    const onChange = React.useCallback((e) => {
-        const inputValue = e.target.value;
-        searchState.current.currentQueryString = inputValue;
-        setQuery(inputValue);
-        !inputValue.length && debouncedSearch("");
-    }, []);
+    const onChange = React.useCallback(
+        (e: React.ChangeEvent<HTMLInputElement>) => changeQuery(e.target.value),
+        [changeQuery],
+    );
 
     const onClear = React.useCallback(() => {
         setQuery("");
@@ -95,5 +91,5 @@ export const useSearch = ({
         searchNow(query);
     }, [query, searchNow]);
 
-    return { isSearching, setQuery, query, onChange, onClear, onEnter, searchPending };
+    return { isSearching, changeQuery, query, onChange, onClear, onEnter, searchPending };
 };

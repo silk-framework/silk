@@ -49,7 +49,7 @@ export function SearchBar({
     const [t] = useTranslation();
     const {
         query,
-        setQuery,
+        changeQuery,
         onChange,
         onEnter: onEnterRefreshSearch,
         onClear,
@@ -63,7 +63,7 @@ export function SearchBar({
 
     const { iconButton, modalElement, invisibleCharacterWarning } = useInvisibleCharacterCleanUpModal({
         inputString: query,
-        setString: setQuery,
+        setString: changeQuery,
         callbackDelay: 200,
     });
 
