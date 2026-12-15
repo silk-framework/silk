@@ -156,8 +156,8 @@ export interface SearchListScope {
     /** The project the list belongs to; omitted for the global list. Never taken from the applied filters. */
     projectId?: string;
     tableSettings?: GlobalTableBaseConfig;
-    fetcher?: (payload: ISearchListRequest) => Promise<FetchResponse<ISearchListResponse>>;
-    /** Results are ignored once aborted, e.g. after the requesting page has unmounted. */
+    fetcher?: (payload: ISearchListRequest, signal?: AbortSignal) => Promise<FetchResponse<ISearchListResponse>>;
+    /** Cancels the request once aborted and ignores its results, e.g. after the requesting page has unmounted. */
     signal?: AbortSignal;
 }
 
@@ -214,8 +214,8 @@ const fetchListAsync = ({ projectId, tableSettings, fetcher, signal }: SearchLis
 
         try {
             const { total, facets, results, sortByProperties } = fetcher
-                ? (await fetcher(body))?.data
-                : await requestSearchList(body);
+                ? (await fetcher(body, signal))?.data
+                : await requestSearchList(body, signal);
             if (!isCurrent()) {
                 return;
             }

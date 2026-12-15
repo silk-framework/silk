@@ -51,12 +51,16 @@ const handleError = (e) => {
     return e.errorResponse;
 };
 
-export const requestSearchList = async (payload: ISearchListRequest): Promise<ISearchListResponse | never> => {
+export const requestSearchList = async (
+    payload: ISearchListRequest,
+    signal?: AbortSignal,
+): Promise<ISearchListResponse | never> => {
     try {
         const { data } = await fetch({
             url: workspaceApi("/searchItems"),
             method: "post",
             body: payload,
+            signal,
         });
         return data;
     } catch (e) {

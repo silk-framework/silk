@@ -30,6 +30,16 @@ const heldFetcher = () => {
 };
 
 describe("fetchListAsync", () => {
+    test("hands its signal to the request, so an aborted search is cancelled", async () => {
+        const store = configureStore({}, navigation);
+        const controller = new AbortController();
+        const fetcher = jest.fn(async (_payload: ISearchListRequest, _signal?: AbortSignal) => response("item"));
+
+        await store.dispatch(workspaceOps.fetchListAsync({ fetcher, signal: controller.signal }));
+
+        expect(fetcher).toHaveBeenCalledWith(expect.anything(), controller.signal);
+    });
+
     test.each(["success", "failure"] as const)(
         "ignores an older request's late %s after a newer request has finished",
         async (outcome) => {

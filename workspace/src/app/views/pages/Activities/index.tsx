@@ -110,14 +110,23 @@ const Activities = () => {
     const tableSettings = globalTableSettings["activities"];
 
     React.useEffect(() => {
+        const listRequest = new AbortController();
         if (path.endsWith("activities")) {
             batch(() => {
                 // Setup the filters from query string
                 dispatch(workspaceOp.setupFiltersFromQs(qs));
-                dispatch(workspaceOp.fetchListAsync({ projectId, tableSettings, fetcher: utils.searchActivities }));
+                dispatch(
+                    workspaceOp.fetchListAsync({
+                        projectId,
+                        tableSettings,
+                        fetcher: utils.searchActivities,
+                        signal: listRequest.signal,
+                    }),
+                );
             });
         }
         return () => {
+            listRequest.abort();
             dispatch(clearSearchResults());
         };
     }, [pagination.current, tableSettings.sortBy, tableSettings.sortOrder, tableSettings.pageSize, qs, projectId]);

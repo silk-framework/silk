@@ -145,10 +145,10 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
 
     /** Answers the store's search with the journal's page, keeping the numbers that come with it. */
     const fetcher = React.useCallback(
-        async (payload: ISearchListRequest, signal: AbortSignal): Promise<FetchResponse<ISearchListResponse>> => {
+        async (payload: ISearchListRequest, signal?: AbortSignal): Promise<FetchResponse<ISearchListResponse>> => {
             try {
-                const response = await searchChanges(projectId, payload);
-                if (!signal.aborted) {
+                const response = await searchChanges(projectId, payload, signal);
+                if (!signal?.aborted) {
                     setJournal({ latestSeq: response.data.latestSeq, unreviewed: response.data.unreviewed });
                 }
                 // The entries take the place of the search items in the store
@@ -170,7 +170,7 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
             workspaceOp.fetchListAsync({
                 projectId,
                 tableSettings: { sortBy, sortOrder, pageSize },
-                fetcher: (payload) => fetcher(payload, controller.signal),
+                fetcher,
                 signal: controller.signal,
             }),
         );

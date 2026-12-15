@@ -134,6 +134,18 @@ describe("Search Items", () => {
         expect(history.location.pathname).toBe(workspacePath("/projects/ID-0/changes"));
     });
 
+    it("cancels its item search when the page is left", () => {
+        const wrapper = getWrapper();
+        const signal: AbortSignal | undefined = mockAxios.getReqMatching({
+            url: hostPath + "/api/workspace/searchItems",
+        }).config.signal;
+        expect(signal?.aborted).toBe(false);
+
+        wrapper.unmount();
+
+        expect(signal?.aborted).toBe(true);
+    });
+
     it("should item types requested", () => {
         getWrapper();
 

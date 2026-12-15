@@ -103,12 +103,14 @@ const Project = () => {
     const tableSettings = globalTableSettings["workbench"];
 
     useEffect(() => {
+        const listRequest = new AbortController();
         // Setup the filters from query string
         dispatch(workspaceOp.setupFiltersFromQs(qs));
 
         // Fetch the list of projects
-        dispatch(workspaceOp.fetchListAsync({ projectId, tableSettings }));
+        dispatch(workspaceOp.fetchListAsync({ projectId, tableSettings, signal: listRequest.signal }));
         return () => {
+            listRequest.abort();
             dispatch(clearSearchResults());
         };
     }, [qs, projectId, tableSettings.sortBy, tableSettings.sortOrder, tableSettings.pageSize]);

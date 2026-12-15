@@ -154,6 +154,17 @@ describe("Project page", () => {
         checkRequestMade(apiUrl("/workspace/searchItems"), "POST", { project: testProjectId }, true);
     });
 
+    it("cancels its item search when the page is left", () => {
+        renderProjectPage();
+        const signal: AbortSignal | undefined = mockAxios.getReqByUrl(apiUrl("/workspace/searchItems")).config.signal;
+        expect(signal?.aborted).toBe(false);
+
+        projectPageWrapper.unmount();
+        projectPageWrapper = null;
+
+        expect(signal?.aborted).toBe(true);
+    });
+
     it("should search items and reload filter types when switching projects", async () => {
         const otherProject = "otherProject";
         renderProjectPage();

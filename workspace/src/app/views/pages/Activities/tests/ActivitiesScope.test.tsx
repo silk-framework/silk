@@ -89,3 +89,30 @@ it("scopes every activity request to the rendered project and keeps the global l
     }
     expect(mockDataTypeRequests).toEqual(["A", "B", undefined]);
 });
+
+it("cancels the activity search of a project that is left", async () => {
+    const router = createMemoryRouter(
+        workbenchRoutes([{ path: "/projects/:projectId/activities", loadPage: async () => ({ default: Activities }) }]),
+        { initialEntries: ["/workbench/projects/A/activities"] },
+    );
+    const signals: { project?: string; signal?: AbortSignal }[] = [];
+    searchActivities.mockImplementation(async (body, signal) => {
+        signals.push({ project: body.project, signal });
+        const data: ISearchListResponse = { total: 0, facets: [], results: [], sortByProperties: [] };
+        return new FetchResponse({ data } as AxiosResponse<ISearchListResponse>);
+    });
+    render(
+        <Provider store={configureStore({}, routerNavigation(router))}>
+            <RouterProvider router={router} />
+        </Provider>,
+    );
+    await waitFor(() => expect(signals).not.toHaveLength(0));
+    expect(signals.every(({ signal }) => signal?.aborted === false)).toBe(true);
+
+    await act(() => router.navigate("/workbench/projects/B/activities"));
+    await waitFor(() => expect(signals.some(({ project }) => project === "B")).toBe(true));
+
+    for (const { project, signal } of signals) {
+        expect(signal?.aborted).toBe(project === "A");
+    }
+});

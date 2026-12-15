@@ -44,11 +44,13 @@ export function Workspace() {
     }, [pathname]);
 
     useEffect(() => {
+        const listRequest = new AbortController();
         // Setup the filters from query string
         dispatch(workspaceOp.setupFiltersFromQs(qs));
         // Fetch the list of projects
-        dispatch(workspaceOp.fetchListAsync({ tableSettings }));
+        dispatch(workspaceOp.fetchListAsync({ tableSettings, signal: listRequest.signal }));
         return () => {
+            listRequest.abort();
             dispatch(clearSearchResults());
         };
     }, [qs, tableSettings.pageSize, tableSettings.sortBy, tableSettings.sortOrder]);
