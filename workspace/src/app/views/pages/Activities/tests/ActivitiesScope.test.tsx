@@ -8,6 +8,7 @@ import { FetchResponse } from "../../../../services/fetch/responseInterceptor";
 import { routerNavigation } from "@ducks/router/navigation";
 import configureStore from "../../../../store/configureStore";
 import { workbenchRoutes } from "../../../../RouterOutlet";
+import { requestSearchConfig } from "@ducks/common/requests";
 import utils from "../ActivitiesUtils";
 import Activities from "../index";
 
@@ -18,13 +19,9 @@ jest.mock("../ActivitiesUtils", () => ({
         getProjectInfo: jest.fn(async () => ({ data: { label: "Project" } })),
     },
 }));
-const mockDataTypeRequests: (string | undefined)[] = [];
 jest.mock("@ducks/common/requests", () => ({
     ...jest.requireActual("@ducks/common/requests"),
-    requestSearchConfig: (projectId?: string) => {
-        mockDataTypeRequests.push(projectId);
-        return new Promise(() => {});
-    },
+    requestSearchConfig: jest.fn(() => new Promise(() => {})),
 }));
 jest.mock("../ActivityList", () => () => null);
 jest.mock("../../Workspace/Filterbar", () => () => null);
@@ -44,6 +41,7 @@ jest.mock("../../../layout/AppLayout/AppLayout", () => ({
 }));
 
 const searchActivities = jest.mocked(utils.searchActivities);
+const searchConfigRequest = jest.mocked(requestSearchConfig);
 
 it("scopes every activity request to the rendered project and keeps the global list unscoped", async () => {
     const router = createMemoryRouter(
@@ -87,7 +85,7 @@ it("scopes every activity request to the rendered project and keeps the global l
         expect(body).toMatchObject({ textQuery: "etl" });
         expect(body).not.toHaveProperty("project");
     }
-    expect(mockDataTypeRequests).toEqual(["A", "B", undefined]);
+    expect(searchConfigRequest.mock.calls).toEqual([["A"], ["B"], [undefined]]);
 });
 
 it("cancels the activity search of a project that is left", async () => {

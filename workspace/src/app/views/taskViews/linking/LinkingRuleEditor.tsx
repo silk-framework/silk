@@ -40,7 +40,7 @@ import { diErrorMessage } from "@ducks/error/typings";
 import { Notification, highlighterUtils, StickyNote } from "@eccenca/gui-elements";
 import { CodeAutocompleteFieldPartialAutoCompleteResult } from "@eccenca/gui-elements/src/components/AutoSuggestion/AutoSuggestion";
 import { languageFilterRegex, PathInputOperatorContext } from "../../shared/RuleEditor/view/ruleNode/PathInputOperator";
-import { documentationPageUrl } from "workspace/src/app/utils/getApiEndpoint";
+import { useDocumentationPageUrl } from "workspace/src/app/hooks/useDocumentationPageUrl";
 import ruleBlockOperatorUtils, { IRuleBlockOperatorDetails } from "../ruleBlock/ruleBlockOperator.utils";
 import { requestRuleBlockSummaries } from "../ruleBlock/ruleBlock.requests";
 
@@ -308,7 +308,7 @@ export const LinkingRuleEditor = ({ projectId, linkingTaskId, viewActions, insta
         [t],
     );
 
-    const thresholdUserHelpUrl = documentationPageUrl("build-linking-comparison-operator");
+    const thresholdUserHelpUrl = useDocumentationPageUrl("build-linking-comparison-operator");
 
     const thresholdParameterSpec = React.useCallback(
         (pluginDetails: IPluginDetails) => {
