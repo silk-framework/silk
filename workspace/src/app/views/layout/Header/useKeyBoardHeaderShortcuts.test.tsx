@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider, useLocation } from "react-router-do
 import { Provider, useDispatch } from "react-redux";
 import { ModalContext } from "@eccenca/gui-elements/src/components/Dialog/ModalContext";
 import { routerNavigation } from "@ducks/router/navigation";
-import configureStore from "../../../store/configureStore";
+import configureStore, { AppDispatch } from "../../../store/configureStore";
 import { workbenchRoutes } from "../../../RouterOutlet";
 import { triggerHotkeyHandler } from "../../shared/HotKeyHandler/HotKeyHandler";
 import { useKeyboardHeaderShortcuts } from "./useKeyBoardHeaderShortcuts";
@@ -21,7 +21,7 @@ jest.mock("react-i18next", () => ({
 
 /** Takes its list filters from the URL, like the list pages do. */
 const Page = () => {
-    const dispatch = useDispatch();
+    const dispatch = useDispatch<AppDispatch>();
     const { search } = useLocation();
     React.useEffect(() => {
         dispatch(workspaceOp.setupFiltersFromQs(search));
