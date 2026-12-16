@@ -12,7 +12,7 @@ const ActivityInfoWidget = () => {
     const dispatch = useDispatch<AppDispatch>();
     const [t] = useTranslation();
 
-    const projectPath = `projects/${projectId}/activities?page=1&limit=25&sortBy=recentlyUpdated&sortOrder=ASC`;
+    const projectPath = `projects/${projectId}/activities`;
     return (
         <Card>
             <CardHeader>

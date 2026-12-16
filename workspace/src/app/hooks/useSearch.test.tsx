@@ -39,6 +39,17 @@ describe("useSearch", () => {
         expect(result.current.query).toBe("other from URL");
     });
 
+    it("counts a query it is given, e.g. from the URL, as searched", () => {
+        const { result, rerender } = renderHook(({ searchQuery }) => useSearch({ onSearch: jest.fn(), searchQuery }), {
+            initialProps: { searchQuery: "from URL" },
+        });
+        expect(result.current.searchPending()).toBe(false);
+
+        rerender({ searchQuery: "other from URL" });
+
+        expect(result.current.searchPending()).toBe(false);
+    });
+
     it("searches for an emptied search field", async () => {
         const onSearch = jest.fn();
         const { result } = renderHook(() => useSearch({ onSearch, searchQuery: "abc" }));

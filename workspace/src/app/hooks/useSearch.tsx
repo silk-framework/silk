@@ -24,15 +24,18 @@ export const useSearch = ({
 }): SearchHandlerReturnType => {
     const [query, setQuery] = React.useState<string>(searchQuery);
     const [isSearching, setIsSearching] = React.useState<boolean>(false);
-    const searchState = React.useRef<{ currentQueryString: string; finishedQuery: string | undefined }>({
+    const searchState = React.useRef<{ currentQueryString: string; finishedQuery: string }>({
         currentQueryString: searchQuery,
-        finishedQuery: undefined,
+        finishedQuery: searchQuery,
     });
 
     const currentOnSearch = React.useRef(onSearch);
     currentOnSearch.current = onSearch;
 
+    // A given query, e.g. from the URL, is searched by the page itself
     React.useEffect(() => {
+        searchState.current.currentQueryString = searchQuery;
+        searchState.current.finishedQuery = searchQuery;
         setQuery(searchQuery);
     }, [searchQuery]);
 

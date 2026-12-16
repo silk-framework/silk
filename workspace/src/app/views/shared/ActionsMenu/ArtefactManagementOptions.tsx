@@ -103,7 +103,7 @@ export function ArtefactManagementOptions({
         } else {
             // Deleted project, workspace state may have changed
             dispatch(commonOp.fetchCommonSettingsAsync());
-            afterPage = SERVE_PATH + "?itemType=project&page=1&limit=10";
+            afterPage = SERVE_PATH + "?itemType=project";
         }
         dispatch(routerOp.goToPage(afterPage));
     };
@@ -210,7 +210,7 @@ export function ArtefactManagementOptions({
         ];
 
         if (itemType === DATA_TYPES.PROJECT) {
-            const projectPath = `projects/${projectId}/activities?page=1&limit=25&sortBy=recentlyUpdated&sortOrder=ASC`;
+            const projectPath = `projects/${projectId}/activities`;
             fullMenu.push({
                 icon: "application-activities",
                 text: t("widget.ActivityInfoWidget.title", "Activities"),
