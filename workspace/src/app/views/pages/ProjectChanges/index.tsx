@@ -41,8 +41,6 @@ import { ChangeConversationLabel, CONVERSATION_FACET } from "./ChangeSource";
 import { CONVERSATION_PARAM, HIGHLIGHT_CONVERSATION_PARAM } from "../../../constants/queryParams";
 import { changeSearchMatches } from "./changeSearchQuery";
 
-const PAGE_SIZE = 25;
-
 /** The change journal of a project: what has been changed, searched and filtered, and reverting single changes. */
 const ProjectChangesPage = ({ projectId }: { projectId: string }) => {
     const [t] = useTranslation();
@@ -139,7 +137,6 @@ const ProjectChangesPage = ({ projectId }: { projectId: string }) => {
             dispatch(filtersSlice.actions.updateFacets([]));
             dispatch(filtersSlice.actions.updateSorters([]));
             dispatch(filtersSlice.actions.changePage(1));
-            dispatch(filtersSlice.actions.changeProjectsLimit(tableSettings.pageSize ?? PAGE_SIZE));
             dispatch(workspaceOp.setupFiltersFromQs(qs));
         });
         setReady(true);
@@ -165,14 +162,10 @@ const ProjectChangesPage = ({ projectId }: { projectId: string }) => {
         }
     }, [qs, ready, appliedFilters, appliedFacets, pagination.current, dispatch]);
 
-    // The store's default sorter is the workspace search's recently viewed order, which the journal has not: its one
-    // sort property, time, is active from the start, newest first, which is also the server's order without a property
-    const changeSorters = {
-        list: sorters.list.filter((sorter) => sorter.id),
-        applied: { sortBy: tableSettings.sortBy || "time", sortOrder: tableSettings.sortOrder || "DESC" },
-    };
+    // The store's default sorter is the workspace search's recently viewed order, which the journal has not
+    const changeSorters = { list: sorters.list.filter((sorter) => sorter.id) };
 
-    // The search bar also fires for the query it was handed, e.g. the URL's; applying it again would clear the facets.
+    // Applying the query again, e.g. after typing back to it, would clear the facets.
     // Enter, whose default would search the unchanged query as well, reloads the list instead (onEnter)
     const appliedQuery = React.useRef(textQuery);
     appliedQuery.current = textQuery;

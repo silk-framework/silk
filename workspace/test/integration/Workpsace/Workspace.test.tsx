@@ -6,6 +6,16 @@ import mockAxios from "../../__mocks__/axios";
 import { byTestId, findAllDOMElements, mockedAxiosResponse, renderWrapper, workspacePath } from "../TestHelper";
 import { Workspace } from "../../../src/app/views/pages/Workspace/Workspace";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { GlobalTableContext } from "../../../src/app/GlobalContextsWrapper";
+import { defaultGlobalTableSettings } from "../../../src/app/hooks/useStoreGlobalTableSettings";
+
+jest.mock("../../../src/app/views/shared/modals/ItemDeleteModal", () => {
+    const react = jest.requireActual("react");
+    return {
+        ItemDeleteModal: ({ onConfirmed }: { onConfirmed: () => void }) =>
+            react.createElement("button", { "data-test-id": "confirm-delete", onClick: onConfirmed }, "Deleted"),
+    };
+});
 
 describe("Search Items", () => {
     let hostPath = process.env.HOST;
@@ -144,6 +154,37 @@ describe("Search Items", () => {
         wrapper.unmount();
 
         expect(signal?.aborted).toBe(true);
+    });
+
+    it("reloads the list after a delete with the list's page size and sorting", async () => {
+        history = createMemoryHistory();
+        history.push(workspacePath(""));
+        const settings = {
+            ...defaultGlobalTableSettings,
+            workbench: { pageSize: 25, sortBy: "label", sortOrder: "DESC" as const },
+        };
+        const wrapper = renderWrapper(
+            <GlobalTableContext.Provider value={{ globalTableSettings: settings, updateGlobalTableSettings: () => {} }}>
+                <Workspace />
+            </GlobalTableContext.Provider>,
+            history,
+        );
+        mockItemTypesRequest();
+        mockSearchItemsRequest();
+        await waitFor(() => {
+            expect(findAllDOMElements(wrapper, byTestId("search-item-context-menu")).length).toBeGreaterThan(0);
+        });
+        mockAxios.reset();
+
+        fireEvent.click(findAllDOMElements(wrapper, byTestId("search-item-context-menu"))[0]);
+        await waitFor(() => {
+            expect(document.body.querySelector(byTestId("search-item-delete-btn"))).toBeInTheDocument();
+        });
+        fireEvent.click(document.body.querySelector(byTestId("search-item-delete-btn")) as Element);
+        fireEvent.click(document.body.querySelector(byTestId("confirm-delete")) as Element);
+
+        const reload = mockAxios.getReqMatching({ url: hostPath + "/api/workspace/searchItems" });
+        expect(reload.data).toMatchObject({ limit: 25, sortBy: "label", sortOrder: "DESC" });
     });
 
     it("should item types requested", () => {

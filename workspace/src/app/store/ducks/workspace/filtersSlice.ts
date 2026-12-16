@@ -1,7 +1,6 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
-import { IAppliedSorterState, SortModifierType } from "./typings";
 import { initialPaginationState } from "../../typings";
-import { initialAppliedFiltersState, initialFiltersState, initialSortersState } from "./initialState";
+import { initialAppliedFiltersState, initialFiltersState } from "./initialState";
 import i18n from "../../../../language";
 
 const DEFAULT_SORTER = {
@@ -31,41 +30,15 @@ export const filtersSlice = createSlice({
             });
 
             state.appliedFacets = [];
-            state.pagination = initialPaginationState({
-                limit: state.pagination.limit,
-            });
+            state.pagination = initialPaginationState();
         },
 
         updateSorters(state, action) {
             state.sorters.list = [DEFAULT_SORTER, ...action.payload];
         },
 
-        applySorter(state, action) {
-            const { sortBy, sortOrder } = action.payload;
-            let appliedSorter: IAppliedSorterState = {
-                sortBy: "",
-                sortOrder: "",
-            };
-            if (sortBy) {
-                appliedSorter.sortBy = sortBy;
-                appliedSorter.sortOrder = sortOrder;
-            }
-
-            state.sorters.applied = appliedSorter;
-        },
-
-        changePage(state, action) {
-            const page = action.payload;
-            const offset = (page - 1) * state.pagination.limit;
-            state.pagination = {
-                ...state.pagination,
-                offset,
-                current: page,
-            };
-        },
-
-        changeProjectsLimit(state, action) {
-            state.pagination.limit = action.payload;
+        changePage(state, action: PayloadAction<number>) {
+            state.pagination.current = action.payload;
         },
 
         updateResultTotal: (state, action) => {

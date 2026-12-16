@@ -1,4 +1,5 @@
 import React from "react";
+import { tablePageSize } from "../../../hooks/useStoreGlobalTableSettings";
 import { useTranslation } from "react-i18next";
 import {
     Card,
@@ -33,7 +34,6 @@ import { activityErrorReportFactory } from "../../../views/shared/TaskActivityOv
 import useErrorHandler from "../../../hooks/useErrorHandler";
 import { ResourceLink } from "../../shared/ResourceLink/ResourceLink";
 import { routerOp } from "@ducks/router";
-import { batch } from "react-redux";
 import { SERVE_PATH } from "../../../constants/path";
 import { DIErrorTypes } from "@ducks/error/typings";
 import { AppDispatch } from "store/configureStore";
@@ -66,12 +66,6 @@ const ActivityList = () => {
 
     const data = useSelector(workspaceSel.resultsSelector);
     const pagination = useSelector(workspaceSel.paginationSelector);
-    const adaptedPagination = {
-        ...pagination,
-    };
-    if (activityListSettings.pageSize) {
-        adaptedPagination.limit = activityListSettings.pageSize;
-    }
     const appliedFacets = useSelector(workspaceSel.appliedFacetsSelector);
 
     const isLoading = useSelector(workspaceSel.isLoadingSelector);
@@ -104,11 +98,8 @@ const ActivityList = () => {
         activityUpdateCallback.get(key)?.(status);
     };
 
-    const handlePaginationOnChange = (n: number, pageSize: number) => {
-        batch(() => {
-            dispatch(workspaceOp.changeLimitOp(pageSize));
-            dispatch(workspaceOp.changePageOp(n));
-        });
+    const handlePaginationOnChange = (page: number) => {
+        dispatch(workspaceOp.changePageOp(page));
     };
 
     // Register for activity status updates in backend
@@ -302,7 +293,8 @@ const ActivityList = () => {
                 })}
             </Datalist>
             <Pagination
-                pagination={adaptedPagination}
+                pagination={pagination}
+                pageSize={tablePageSize("activities", activityListSettings)}
                 pageSizes={pageSizes}
                 onChangeSelect={handlePaginationOnChange}
             />

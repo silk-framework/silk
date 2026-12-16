@@ -37,9 +37,7 @@ const dummyState = {
             appliedFacets: [],
             pagination: {
                 total: 100,
-                limit: 25,
                 current: 25,
-                offset: 0,
             },
         },
         widgets: {},

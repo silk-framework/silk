@@ -75,17 +75,11 @@ export function SearchBar({
         onEnter ? onEnter() : onEnterRefreshSearch();
     }, [onEnterRefreshSearch, onEnter]);
 
-    const appliedSorters: IAppliedSorterState | undefined = sorters ? { ...sorters.applied } : undefined;
-
-    if (appliedSorters && globalTableKey && globalTableSettings[globalTableKey]) {
-        const conf = globalTableSettings[globalTableKey];
-        if (conf.sortBy) {
-            appliedSorters.sortBy = conf.sortBy;
-        }
-        if (conf.sortOrder) {
-            appliedSorters.sortOrder = conf.sortOrder;
-        }
-    }
+    const tableSettings = globalTableKey ? globalTableSettings[globalTableKey] : undefined;
+    const activeSort: IAppliedSorterState | undefined = tableSettings && {
+        sortBy: tableSettings.sortBy ?? "",
+        sortOrder: tableSettings.sortOrder ?? "",
+    };
 
     return (
         <Toolbar className="diapp-searchbar">
@@ -104,10 +98,10 @@ export function SearchBar({
                     {...otherProps}
                 />
             </ToolbarSection>
-            {!!sorters && !!sorters.list.length && appliedSorters && (
+            {!!sorters?.list.length && activeSort && (
                 <ToolbarSection>
                     <Spacing size="tiny" vertical />
-                    <SortButton sortersList={sorters.list} activeSort={appliedSorters} />
+                    <SortButton sortersList={sorters.list} activeSort={activeSort} />
                 </ToolbarSection>
             )}
         </Toolbar>

@@ -1,6 +1,5 @@
+/** The page of the shared search list. Its page size is a table setting. */
 export interface IPaginationState {
-    limit: number;
-    offset: number;
     current: number;
     total: number;
 }

@@ -48,7 +48,7 @@ export function Workspace() {
         // Setup the filters from query string
         dispatch(workspaceOp.setupFiltersFromQs(qs));
         // Fetch the list of projects
-        dispatch(workspaceOp.fetchListAsync({ tableSettings, signal: listRequest.signal }));
+        dispatch(workspaceOp.fetchListAsync({ table: "workbench", tableSettings, signal: listRequest.signal }));
         return () => {
             listRequest.abort();
             dispatch(clearSearchResults());

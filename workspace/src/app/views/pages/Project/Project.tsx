@@ -108,7 +108,9 @@ const Project = () => {
         dispatch(workspaceOp.setupFiltersFromQs(qs));
 
         // Fetch the list of projects
-        dispatch(workspaceOp.fetchListAsync({ projectId, tableSettings, signal: listRequest.signal }));
+        dispatch(
+            workspaceOp.fetchListAsync({ projectId, table: "workbench", tableSettings, signal: listRequest.signal }),
+        );
         return () => {
             listRequest.abort();
             dispatch(clearSearchResults());

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { tablePageSize } from "../../../hooks/useStoreGlobalTableSettings";
 import { useDispatch, useSelector } from "react-redux";
 import { workspaceOp, workspaceSel } from "@ducks/workspace";
 import { Button, Icon, Spacing, Notification } from "@eccenca/gui-elements";
@@ -40,12 +41,6 @@ export function SearchList() {
     const pagination = useSelector(workspaceSel.paginationSelector);
     const { globalTableSettings } = React.useContext(GlobalTableContext);
     const workspaceTableSettings = globalTableSettings["workbench"];
-    const adaptedPagination = {
-        ...pagination,
-    };
-    if (workspaceTableSettings.pageSize) {
-        adaptedPagination.limit = workspaceTableSettings.pageSize;
-    }
     const appliedFilters = useSelector(workspaceSel.appliedFiltersSelector);
     const isLoading = useSelector(workspaceSel.isLoadingSelector);
     const appliedFacets = useSelector(workspaceSel.appliedFacetsSelector);
@@ -105,13 +100,12 @@ export function SearchList() {
             // Deleted project, workspace state may have changed
             dispatch(commonOp.fetchCommonSettingsAsync());
         }
-        dispatch(workspaceOp.fetchListAsync({ projectId }));
+        dispatch(workspaceOp.fetchListAsync({ projectId, table: "workbench", tableSettings: workspaceTableSettings }));
         onDiscardModals();
     };
 
-    const handlePaginationOnChange = (n: number, pageSize: number) => {
-        dispatch(workspaceOp.changePageOp(n));
-        dispatch(workspaceOp.changeLimitOp(pageSize));
+    const handlePaginationOnChange = (page: number) => {
+        dispatch(workspaceOp.changePageOp(page));
     };
 
     const handleCreateArtefact = () => {
@@ -217,7 +211,8 @@ export function SearchList() {
             </DataList>
             <Spacing size="small" />
             <Pagination
-                pagination={adaptedPagination}
+                pagination={pagination}
+                pageSize={tablePageSize("workbench", workspaceTableSettings)}
                 pageSizes={pageSizes}
                 onChangeSelect={handlePaginationOnChange}
             />

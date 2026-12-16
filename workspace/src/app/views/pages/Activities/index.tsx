@@ -118,6 +118,7 @@ const Activities = () => {
                 dispatch(
                     workspaceOp.fetchListAsync({
                         projectId,
+                        table: "activities",
                         tableSettings,
                         fetcher: utils.searchActivities,
                         signal: listRequest.signal,
@@ -133,7 +134,7 @@ const Activities = () => {
 
     /** handle search */
     const handleSearch = (textQuery: string) => {
-        dispatch(workspaceOp.applyFiltersOp({ textQuery, limit: pagination.limit }));
+        dispatch(workspaceOp.applyFiltersOp({ textQuery }));
     };
 
     return error.status === 404 ? (

@@ -116,3 +116,28 @@ it("cancels the activity search of a project that is left", async () => {
         expect(signal?.aborted).toBe(project === "A");
     }
 });
+
+it("keeps the list's page size when searching", async () => {
+    const router = createMemoryRouter(
+        workbenchRoutes([{ path: "/activities", loadPage: async () => ({ default: Activities }) }]),
+        { initialEntries: ["/workbench/activities"] },
+    );
+    const requests: ISearchListRequest[] = [];
+    searchActivities.mockImplementation(async (body) => {
+        requests.push(body);
+        const data: ISearchListResponse = { total: 0, facets: [], results: [], sortByProperties: [] };
+        return new FetchResponse({ data } as AxiosResponse<ISearchListResponse>);
+    });
+    render(
+        <Provider store={configureStore({}, routerNavigation(router))}>
+            <RouterProvider router={router} />
+        </Provider>,
+    );
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(requests.some((body) => body.textQuery === "etl")).toBe(true));
+
+    expect(requests.filter((body) => body.textQuery === "etl").map((body) => body.limit)).toEqual([25]);
+    expect(router.state.location.search).not.toContain("limit");
+});

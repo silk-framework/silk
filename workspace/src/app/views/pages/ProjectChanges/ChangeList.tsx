@@ -1,4 +1,5 @@
 import React from "react";
+import { tablePageSize } from "../../../hooks/useStoreGlobalTableSettings";
 import { useTranslation } from "react-i18next";
 import { batch, useDispatch, useSelector } from "react-redux";
 import {
@@ -100,15 +101,7 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
     const { sortOrder, pageSize } = tableSettings;
     // The store empties its results while it fetches. A reload of the same search, e.g. after a revert, keeps the rows of
     // its last answer until the next arrives; a new query, facet, sort or page shows none of the previous rows.
-    const searchKey = JSON.stringify([
-        appliedFilters,
-        appliedFacets,
-        pagination.current,
-        pagination.limit,
-        sortBy,
-        sortOrder,
-        pageSize,
-    ]);
+    const searchKey = JSON.stringify([appliedFilters, appliedFacets, pagination.current, sortBy, sortOrder, pageSize]);
     const lastAnswer = React.useRef({ searchKey, entries: NO_ENTRIES });
     const wasLoading = React.useRef(isLoading);
     React.useEffect(() => {
@@ -169,6 +162,7 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
         return dispatch(
             workspaceOp.fetchListAsync({
                 projectId,
+                table: "changes",
                 tableSettings: { sortBy, sortOrder, pageSize },
                 fetcher,
                 signal: controller.signal,
@@ -181,18 +175,7 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
         if (ready) {
             loadChanges();
         }
-    }, [
-        ready,
-        fetcher,
-        pagination.current,
-        pagination.limit,
-        appliedFilters,
-        appliedFacets,
-        sortBy,
-        sortOrder,
-        pageSize,
-        refreshKey,
-    ]);
+    }, [ready, fetcher, pagination.current, appliedFilters, appliedFacets, sortBy, sortOrder, pageSize, refreshKey]);
 
     // Asked again whenever the page changes; an answer that a later request has overtaken is dropped
     React.useEffect(() => {
@@ -347,11 +330,8 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
         setRevertAllSummary(revertAllSummaryText(results));
     };
 
-    const handlePaginationOnChange = (page: number, pageSize: number) => {
-        batch(() => {
-            dispatch(workspaceOp.changeLimitOp(pageSize));
-            dispatch(workspaceOp.changePageOp(page));
-        });
+    const handlePaginationOnChange = (page: number) => {
+        dispatch(workspaceOp.changePageOp(page));
     };
 
     const related = hoveredSeq != null ? relatedSeqs(shown, hoveredSeq) : new Set<number>();
@@ -452,6 +432,7 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
                     <Spacing size="small" />
                     <Pagination
                         pagination={pagination}
+                        pageSize={tablePageSize("changes", tableSettings)}
                         pageSizes={PAGE_SIZES}
                         onChangeSelect={handlePaginationOnChange}
                     />
