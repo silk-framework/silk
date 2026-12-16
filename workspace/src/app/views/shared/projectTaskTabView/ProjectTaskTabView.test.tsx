@@ -190,25 +190,25 @@ it("supports arrow-key focus, Enter/Space activation and tabbing into the panel"
     renderTabs();
     const editor = await screen.findByRole("tab", { name: "Workflow editor", selected: true });
     editor.focus();
-    await act(() => user.keyboard("{ArrowRight}"));
+    await user.keyboard("{ArrowRight}");
     const report = screen.getByRole("tab", { name: "Workflow report" });
     expect(report).toHaveFocus();
     expect(editor).toHaveAttribute("aria-selected", "true");
-    await act(() => user.keyboard("{Enter}"));
+    await user.keyboard("{Enter}");
     expect(report).toHaveAttribute("aria-selected", "true");
     expect(editor).toHaveAttribute("aria-selected", "false");
     expect(window.location.pathname).toBe("/projects/project/task/task/report");
     expect(screen.getByRole("tabpanel", { name: "Workflow report" })).toHaveTextContent("Report content");
-    await act(() => user.keyboard("{ArrowLeft} "));
+    await user.keyboard("{ArrowLeft} ");
     expect(editor).toHaveAttribute("aria-selected", "true");
-    await act(() => user.keyboard("{ArrowLeft}"));
+    await user.keyboard("{ArrowLeft}");
     expect(screen.getByRole("tab", { name: "Preview" })).toHaveFocus();
-    await act(() => user.keyboard("{ArrowRight}"));
+    await user.keyboard("{ArrowRight}");
     expect(editor).toHaveFocus();
-    await act(() => user.tab());
+    await user.tab();
     expect(screen.getByRole("link", { name: "External view" })).toHaveFocus();
-    await act(() => user.tab());
-    await act(() => user.tab());
+    await user.tab();
+    await user.tab();
     expect(screen.getByRole("tabpanel", { name: "Workflow editor" })).toHaveFocus();
 });
 
@@ -216,13 +216,13 @@ it("preserves the selected tab until an unsaved-change switch is confirmed", asy
     const user = userEvent.setup();
     renderTabs();
     const editor = await screen.findByRole("tab", { name: "Workflow editor", selected: true });
-    await act(() => user.click(screen.getByRole("button", { name: "Make changes" })));
-    await act(() => user.click(screen.getByRole("tab", { name: "Workflow report" })));
+    await user.click(screen.getByRole("button", { name: "Make changes" }));
+    await user.click(screen.getByRole("tab", { name: "Workflow report" }));
     expect(editor).toHaveAttribute("aria-selected", "true");
-    await act(() => user.click(screen.getByRole("button", { name: "Cancel" })));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(editor).toHaveAttribute("aria-selected", "true");
-    await act(() => user.click(screen.getByRole("tab", { name: "Workflow report" })));
-    await act(() => user.click(screen.getByRole("button", { name: "Proceed" })));
+    await user.click(screen.getByRole("tab", { name: "Workflow report" }));
+    await user.click(screen.getByRole("button", { name: "Proceed" }));
     await waitFor(() =>
         expect(screen.getByRole("tab", { name: "Workflow report" })).toHaveAttribute("aria-selected", "true"),
     );

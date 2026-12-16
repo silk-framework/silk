@@ -4,6 +4,10 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import WorkflowReportManager from "./WorkflowReportManager";
 
 jest.mock("./WorkflowExecutionReport", () => () => null);
+jest.mock("react-i18next", () => ({
+    withTranslation: () => (Component: React.ComponentType<object>) => (props: object) =>
+        jest.requireActual<typeof React>("react").createElement(Component, { t: (key: string) => key, ...props }),
+}));
 
 const reportTimes = ["2026-01-02T10:00:00Z", "2026-01-01T10:00:00Z"];
 const reportTabPath = "/workbench/projects/project/task/workflow/workflow-report";

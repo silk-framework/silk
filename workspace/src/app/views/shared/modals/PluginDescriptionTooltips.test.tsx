@@ -1,6 +1,6 @@
 import React from "react";
 import { CLASSPREFIX, TooltipProps } from "@eccenca/gui-elements";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -35,26 +35,35 @@ const ruleOperator: SidebarRuleOperatorBase = {
 const literalDescription = "Matches *input*.\n\nReturns the original value.";
 const tooltipSelector = `.${CLASSPREFIX}-tooltip__content`;
 
+const i18n = createInstance();
+
+/** Renders with English texts and waits until the open tooltips are positioned. */
+const renderTooltips = async (ui: React.ReactElement) => {
+    const rendered = render(<I18nextProvider i18n={i18n}>{ui}</I18nextProvider>);
+    await act(async () => {});
+    return rendered;
+};
+
 describe("Plugin description tooltips", () => {
+    beforeAll(() =>
+        i18n.init({ lng: "en", resources: { en: { translation: en } }, interpolation: { escapeValue: false } }),
+    );
+
     it("opens documentation from the keyboard and preserves literal tooltip text", async () => {
         const user = userEvent.setup();
-        const i18n = createInstance();
-        await i18n.init({ lng: "en", resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
         const setCurrentRuleNodeInfo = jest.fn();
-        const { container } = render(
-            <I18nextProvider i18n={i18n}>
-                <RuleEditorUiContext.Provider value={{ ...ruleEditorUiContextDefaultValue, setCurrentRuleNodeInfo }}>
-                    <RuleOperator
-                        ruleOperator={{
-                            ...ruleOperator,
-                            description: "Matches *input*.",
-                            markdownDocumentation: "# Help",
-                        }}
-                        searchWords={[]}
-                        textQuery=""
-                    />
-                </RuleEditorUiContext.Provider>
-            </I18nextProvider>,
+        const { container } = await renderTooltips(
+            <RuleEditorUiContext.Provider value={{ ...ruleEditorUiContextDefaultValue, setCurrentRuleNodeInfo }}>
+                <RuleOperator
+                    ruleOperator={{
+                        ...ruleOperator,
+                        description: "Matches *input*.",
+                        markdownDocumentation: "# Help",
+                    }}
+                    searchWords={[]}
+                    textQuery=""
+                />
+            </RuleEditorUiContext.Provider>,
         );
 
         expect(container.querySelector(tooltipSelector)?.textContent).toBe(
@@ -70,8 +79,8 @@ describe("Plugin description tooltips", () => {
         );
     });
 
-    it("preserves literal punctuation in a multiline info icon tooltip", () => {
-        const { container } = render(
+    it("preserves literal punctuation in a multiline info icon tooltip", async () => {
+        const { container } = await renderTooltips(
             <RuleOperator
                 ruleOperator={{ ...ruleOperator, description: literalDescription }}
                 searchWords={[]}
@@ -82,8 +91,8 @@ describe("Plugin description tooltips", () => {
         expect(container.querySelector(tooltipSelector)?.textContent).toBe(literalDescription);
     });
 
-    it("shows the complete description as plain text in the search snippet tooltip", () => {
-        const { container } = render(
+    it("shows the complete description as plain text in the search snippet tooltip", async () => {
+        const { container } = await renderTooltips(
             <RuleOperator
                 ruleOperator={{ ...ruleOperator, description: literalDescription }}
                 searchWords={["input"]}
@@ -97,8 +106,8 @@ describe("Plugin description tooltips", () => {
 
     it.each(["RuleBlock", "InputPortOperator"] as const)(
         "renders Markdown for a user-authored %s description",
-        (pluginType) => {
-            const { container } = render(
+        async (pluginType) => {
+            const { container } = await renderTooltips(
                 <RuleOperator
                     ruleOperator={{ ...ruleOperator, pluginType, description: literalDescription }}
                     searchWords={[]}
@@ -110,8 +119,8 @@ describe("Plugin description tooltips", () => {
         },
     );
 
-    it("shows related plugin descriptions literally alongside rendered documentation", () => {
-        const { baseElement } = render(
+    it("shows related plugin descriptions literally alongside rendered documentation", async () => {
+        const { baseElement } = await renderTooltips(
             <PluginDocumentationModal
                 documentationToShow={{
                     key: "plugin",

@@ -1,6 +1,6 @@
 import React from "react";
 import "@testing-library/jest-dom";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -24,7 +24,7 @@ it("names the selected language filter and its search input and connects its exp
     );
 
     const selectButton = screen.getByRole("button", { name: "Filter by language, English selected" });
-    await act(async () => user.tab());
+    await user.tab();
     expect(selectButton).toHaveFocus();
     expect(selectButton).toHaveAccessibleDescription(
         "Set a language filter. Only values for the chosen language will be fetched.",
@@ -36,13 +36,13 @@ it("names the selected language filter and its search input and connects its exp
     expect(document.getElementById(searchInput.getAttribute("aria-activedescendant")!)).toEqual(
         screen.getByRole("option", { name: "en" }),
     );
-    await act(async () => user.keyboard("{ArrowDown}"));
+    await user.keyboard("{ArrowDown}");
     expect(document.getElementById(searchInput.getAttribute("aria-activedescendant")!)).toEqual(
         screen.getByRole("option", { name: "de" }),
     );
     expect(document.querySelector('[data-test-id="language-filter-remove"]')).toHaveAttribute("role", "option");
     fireEvent.change(searchInput, { target: { value: "es-MX" } });
-    await act(async () => user.keyboard("{ArrowDown}"));
+    await user.keyboard("{ArrowDown}");
     expect(document.getElementById(searchInput.getAttribute("aria-activedescendant")!)).toEqual(
         screen.getByRole("option", { name: "es-MX" }),
     );
@@ -51,12 +51,12 @@ it("names the selected language filter and its search input and connects its exp
         screen.getByRole("option", { name: "en" }),
     );
     fireEvent.change(searchInput, { target: { value: "de" } });
-    await act(async () => user.keyboard("{Enter}"));
+    await user.keyboard("{Enter}");
     expect(selectButton).toHaveAccessibleName("Filter by language, German selected");
     await waitFor(() => expect(selectButton).toHaveFocus());
-    await act(async () => user.click(selectButton));
-    await act(async () => user.clear(screen.getByRole("combobox", { name: "Search languages" })));
-    await act(async () => user.click(screen.getByRole("option", { name: "No language filter" })));
+    await user.click(selectButton);
+    await user.clear(screen.getByRole("combobox", { name: "Search languages" }));
+    await user.click(screen.getByRole("option", { name: "No language filter" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Filter by language, no filter." })).toHaveFocus());
 });
 
@@ -71,7 +71,7 @@ it("announces the language filter when tabbing to it without a selected language
     );
 
     const selectButton = screen.getByRole("button", { name: "Filter by language, no filter." });
-    await act(async () => user.tab());
+    await user.tab();
     expect(selectButton).toHaveFocus();
     expect(selectButton).toHaveAccessibleDescription(
         "Set a language filter. Only values for the chosen language will be fetched.",
@@ -90,32 +90,32 @@ it.each(["{ArrowDown}", "{ArrowUp}"])(
                 </LanguageSwitcherContext.Provider>
             </I18nextProvider>,
         );
-        await act(async () => user.click(screen.getByRole("button", { name: "Filter by language, English selected" })));
+        await user.click(screen.getByRole("button", { name: "Filter by language, English selected" }));
         const input = screen.getByRole("combobox", { name: "Search languages" });
         await waitFor(() => expect(input).toHaveFocus());
-        await act(async () => user.type(input, "xyz1"));
+        await user.type(input, "xyz1");
         expect(screen.queryAllByRole("option")).toHaveLength(0);
-        await act(async () => user.keyboard("{Enter}"));
+        await user.keyboard("{Enter}");
         expect(onLanguageChange).not.toHaveBeenCalled();
-        await act(async () => user.keyboard(arrowKey));
+        await user.keyboard(arrowKey);
         expect(input).not.toHaveAttribute("aria-activedescendant");
-        await act(async () => user.keyboard("{Enter}"));
+        await user.keyboard("{Enter}");
         expect(onLanguageChange).not.toHaveBeenCalled();
         expect(screen.getByRole("button", { name: "Filter by language, English selected" })).toBeInTheDocument();
-        await act(async () => user.clear(input));
-        await act(async () => user.type(input, "es-MX"));
-        await act(async () => user.keyboard("{ArrowDown}"));
+        await user.clear(input);
+        await user.type(input, "es-MX");
+        await user.keyboard("{ArrowDown}");
         expect(document.getElementById(input.getAttribute("aria-activedescendant")!)).toBe(
             screen.getByRole("option", { name: "es-MX" }),
         );
         fireEvent.change(input, { target: { value: "xyz1" } });
-        await act(async () => user.keyboard(arrowKey));
+        await user.keyboard(arrowKey);
         expect(input).not.toHaveAttribute("aria-activedescendant");
-        await act(async () => user.keyboard("{Enter}"));
+        await user.keyboard("{Enter}");
         expect(onLanguageChange).not.toHaveBeenCalled();
         fireEvent.change(input, { target: { value: "es-MX" } });
-        await act(async () => user.keyboard("{ArrowDown}"));
-        await act(async () => user.keyboard("{Enter}"));
+        await user.keyboard("{ArrowDown}");
+        await user.keyboard("{Enter}");
         expect(onLanguageChange).toHaveBeenCalledWith("es-MX");
     },
 );
