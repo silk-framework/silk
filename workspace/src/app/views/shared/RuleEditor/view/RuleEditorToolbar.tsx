@@ -31,7 +31,6 @@ export const RuleEditorToolbar = () => {
     const ruleEditorUiContext = React.useContext(RuleEditorUiContext);
     const ruleEvaluationContext: RuleEditorEvaluationContextProps =
         React.useContext<RuleEditorEvaluationContextProps>(RuleEditorEvaluationContext);
-    const [savingWorkflow, setSavingWorkflow] = React.useState(false);
     const [evaluationShown, setEvaluationShown] = React.useState(false);
     const [showCreateStickyModal, setShowCreateStickyModal] = React.useState<boolean>(false);
     const [t] = useTranslation();
@@ -87,9 +86,7 @@ export const RuleEditorToolbar = () => {
         // After every save, reset error notification queue
         setGeneralNotificationMinDateTime(Date.now() - 1);
         e.preventDefault();
-        setSavingWorkflow(true);
         await modelContext.saveRule();
-        setSavingWorkflow(false);
     };
 
     // Start evaluation for the whole rule tree
@@ -125,12 +122,15 @@ export const RuleEditorToolbar = () => {
     };
 
     const handleStickyNoteSubmit = ({ note, color }) => {
-        if (ruleEditorUiContext.reactFlowInstance && ruleEditorUiContext.reactFlowWrapper?.current) {
+        if (modelContext.reactFlowInstance && ruleEditorUiContext.reactFlowWrapper?.current) {
             const reactFlowBounds = ruleEditorUiContext.reactFlowWrapper.current.getBoundingClientRect();
-            const position = ruleEditorUiContext.reactFlowInstance.project({
-                x: (reactFlowBounds.width - DEFAULT_NODE_WIDTH) / 2,
-                y: (reactFlowBounds.height - DEFAULT_NODE_HEIGHT) / 2,
-            });
+            const position = modelContext.reactFlowInstance.screenToFlowPosition(
+                {
+                    x: reactFlowBounds.left + (reactFlowBounds.width - DEFAULT_NODE_WIDTH) / 2,
+                    y: reactFlowBounds.top + (reactFlowBounds.height - DEFAULT_NODE_HEIGHT) / 2,
+                },
+                { snapToGrid: false },
+            );
             modelContext.executeModelEditOperation.addStickyNode(note, position, color);
         } else {
             console.warn("No react-flow objects loaded!");
@@ -138,6 +138,8 @@ export const RuleEditorToolbar = () => {
     };
 
     const numberOfCopiedNodes = modelContext.copiedNodesCount;
+    const saveDisabled =
+        modelContext.isReadOnly() || modelContext.operatorInsertionPending || !modelContext.unsavedChanges;
     const canResetToSavedState =
         modelContext.savedStatePosition === "before" || modelContext.savedStatePosition === "after";
     const resetToSavedStateText = modelContext.resetToSavedStateClearsHistory
@@ -277,21 +279,21 @@ export const RuleEditorToolbar = () => {
                     <Button
                         key={"save-button"}
                         data-test-id="ruleEditor-save-button"
-                        affirmative={!modelContext.isReadOnly()}
+                        affirmative={!modelContext.readOnly}
                         tooltip={
-                            modelContext.isReadOnly() ? t("RuleEditor.toolbar.readOnly") : t("RuleEditor.toolbar.save")
+                            modelContext.readOnly
+                                ? t("RuleEditor.toolbar.readOnly")
+                                : modelContext.operatorInsertionPending
+                                  ? t("RuleEditor.toolbar.savePendingUpdate")
+                                  : t("RuleEditor.toolbar.save")
                         }
-                        tooltipProps={{ hoverCloseDelay: 0 }}
+                        tooltipProps={{ hoverCloseDelay: 0, usePlaceholder: false }}
                         onClick={saveRule}
-                        disabled={modelContext.isReadOnly() || !modelContext.unsavedChanges}
-                        href={modelContext.isReadOnly() || !modelContext.unsavedChanges ? "#" : undefined}
-                        loading={savingWorkflow}
+                        disabled={saveDisabled}
+                        href={saveDisabled ? "#" : undefined}
+                        loading={modelContext.saving}
                     >
-                        {modelContext.isReadOnly() ? (
-                            <Icon name={"state-protected"} />
-                        ) : (
-                            t("common.action.save", "Save")
-                        )}
+                        {modelContext.readOnly ? <Icon name={"state-protected"} /> : t("common.action.save")}
                     </Button>
                     {ruleEditorContext.additionalToolBarComponents
                         ? ruleEditorContext.additionalToolBarComponents("afterSaveButton")

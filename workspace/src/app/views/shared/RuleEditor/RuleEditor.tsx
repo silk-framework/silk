@@ -24,7 +24,7 @@ import {
     RuleClipboardTask,
 } from "./model/RuleEditorModel.typings";
 import ErrorBoundary from "../../../ErrorBoundary";
-import { ReactFlowProvider } from "react-flow-renderer";
+import { ReactFlowProvider } from "@xyflow/react";
 import utils from "./RuleEditor.utils";
 import { DatasetCharacteristics } from "../typings";
 import { ReactFlowHotkeyContext, StickyNote } from "@eccenca/gui-elements";
@@ -177,7 +177,6 @@ export interface RuleEditorExternalApi {
         position: { x: number; y: number },
         overwriteParameterValues?: RuleOperatorNodeParameters,
         overwriteNodeMetaData?: RuleEditorPatchableNodeProjection,
-        isCanvasPosition?: boolean,
     ): void;
 }
 
@@ -454,16 +453,15 @@ const RuleEditor = React.forwardRef(RuleEditorInner) as <TASK_TYPE extends objec
     props: RuleEditorProps<TASK_TYPE, OPERATOR_TYPE> & React.RefAttributes<RuleEditorExternalApi>,
 ) => React.ReactElement;
 
-const Provider: React.FC<{ children: React.JSX.Element }> = ReactFlowProvider;
 const WrappedRuleEditor = React.forwardRef(function WrappedRuleEditorInner<
     RULE_TYPE extends object,
     OPERATOR_TYPE extends object,
 >(props: RuleEditorProps<RULE_TYPE, OPERATOR_TYPE>, ref: React.ForwardedRef<RuleEditorExternalApi>) {
     return (
         <ErrorBoundary>
-            <Provider>
+            <ReactFlowProvider>
                 <RuleEditor<RULE_TYPE, OPERATOR_TYPE> {...props} ref={ref} />
-            </Provider>
+            </ReactFlowProvider>
         </ErrorBoundary>
     );
 }) as <RULE_TYPE extends object, OPERATOR_TYPE extends object>(

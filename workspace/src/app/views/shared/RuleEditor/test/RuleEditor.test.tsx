@@ -35,7 +35,11 @@ jest.mock("../view/RuleEditorView", () => ({
             mockInitializationSnapshots.push({ taskVersion, nodeVersion });
         }, [nodeVersion, taskVersion]);
 
-        return ReactModule.createElement("button", { onClick: () => context.saveRule([], []) }, "Save");
+        return ReactModule.createElement(
+            "button",
+            { onClick: () => context.saveRule(context.initialRuleOperatorNodes ?? [], []) },
+            "Save",
+        );
     },
 }));
 
@@ -73,19 +77,20 @@ describe("RuleEditor", () => {
         mockInitializationSnapshots.length = 0;
     });
 
-    it("keeps refreshed task data and its initial rule nodes in the same version", async () => {
+    it("reloads only after a successful save and keeps the task and its rule nodes in the same version", async () => {
         const fetchRuleData = jest
             .fn<Promise<TestRule>, [string, string]>()
             .mockResolvedValueOnce({ version: "original" })
             .mockResolvedValueOnce({ version: "saved" })
             .mockResolvedValueOnce({ version: "external" });
+        const saveRule = jest.fn().mockReturnValueOnce({ success: false }).mockReturnValueOnce({ success: true });
 
         const ruleEditor = (taskId: string) => (
             <RuleEditor<TestRule, TestOperator>
                 projectId="project"
                 taskId={taskId}
                 fetchRuleData={fetchRuleData}
-                saveRule={() => ({ success: true })}
+                saveRule={saveRule}
                 fetchRuleOperators={() => [{ pluginId: "operator" }]}
                 convertRuleOperator={() => operator}
                 convertToRuleOperatorNodes={convertToRuleOperatorNodes}
@@ -105,10 +110,20 @@ describe("RuleEditor", () => {
             }),
         );
 
-        await act(async () => {
-            fireEvent.click(screen.getByRole("button", { name: "Save" }));
-        });
+        const saveButton = screen.getByRole("button", { name: "Save" });
+        await act(async () => fireEvent.click(saveButton));
 
+        expect(saveRule).toHaveBeenCalledTimes(1);
+        expect(saveRule).toHaveBeenCalledWith(
+            [expect.objectContaining({ nodeId: "node", label: "original" })],
+            [],
+            { version: "original" },
+        );
+        expect(fetchRuleData).toHaveBeenCalledTimes(1);
+
+        await act(async () => fireEvent.click(saveButton));
+
+        expect(saveRule).toHaveBeenCalledTimes(2);
         await waitFor(() => expect(fetchRuleData).toHaveBeenCalledTimes(2));
         await waitFor(() =>
             expect(mockInitializationSnapshots).toContainEqual({

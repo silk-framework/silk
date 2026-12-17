@@ -825,6 +825,20 @@
         }
     },
     "RuleEditor": {
+        "clipboard": {
+            "noRuleData": "No rule data found in the clipboard.",
+            "invalidRuleData": "Cannot paste rule: {{path}}: {{reason}}.",
+            "reasons": {
+                "object": "expected an object",
+                "string": "expected a string",
+                "identifier": "expected a nonempty identifier",
+                "number": "expected a finite number",
+                "array": "expected an array",
+                "nodes": "expected a nonempty node array",
+                "duplicate": "duplicate node ID “{{id}}”",
+                "unknownNode": "unknown copied node “{{id}}”"
+            }
+        },
         "edge": {
             "menu": {
                 "delete": {
@@ -941,6 +955,7 @@
             "autoLayout": "Layout automatically the rule tree",
             "readOnly": "Read-only mode is enabled. No saving possible.",
             "save": "Save",
+            "savePendingUpdate": "Save is disabled because an update is pending.",
             "saveError": {
                 "nodeError": {
                     "tooltip": "Center rule node"

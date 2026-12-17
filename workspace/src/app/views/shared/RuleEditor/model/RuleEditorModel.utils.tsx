@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowHeadType, Edge, FlowElement, Position } from "react-flow-renderer";
+import { Edge, MarkerType, Position, XYPosition } from "@xyflow/react";
 import { rangeArray } from "../../../../utils/basicUtils";
 import {
     INamedInputPortSpecification,
@@ -14,11 +14,10 @@ import {
     RuleOperatorPluginType,
 } from "../RuleEditor.typings";
 import { RuleNodeMenu } from "../view/ruleNode/RuleNodeMenu";
-import { RuleEditorNode, RuleEditorNodeParameterValue } from "./RuleEditorModel.typings";
-import { Connection, Elements, XYPosition } from "react-flow-renderer/dist/types";
+import { RuleEditorElement, RuleEditorNode, RuleEditorNodeParameterValue } from "./RuleEditorModel.typings";
 import dagre from "dagre";
 import { NodeContent, RuleNodeContentProps } from "../view/ruleNode/NodeContent";
-import { HandleDefaultProps, IconButton, Markdown, NodeContentProps, NodeDimensions } from "@eccenca/gui-elements";
+import { HandleDefaultProps, IconButton, Markdown, NodeDimensions } from "@eccenca/gui-elements";
 import { RuleEditorEvaluationContextProps } from "../contexts/RuleEditorEvaluationContext";
 import { InputPathFunctions } from "../view/ruleNode/PathInputOperator";
 import { InternalRuleBlockEvaluationButton } from "../view/ruleNode/InternalRuleBlockEvaluationButton";
@@ -34,12 +33,11 @@ export const SOURCE_HANDLE_TYPE = "source";
 export const TARGET_HANDLE_TYPE = "target";
 
 /** Creates a new input handle. Handle IDs need to be numbers that are unique for the same node. */
-function createInputHandle(handleId: number, operatorContext?: IOperatorCreateContext): HandleDefaultProps {
+function createInputHandle(handleId: number): HandleDefaultProps {
     return {
         id: `${handleId}`,
         type: TARGET_HANDLE_TYPE,
         position: Position.Left,
-        isValidConnection: operatorContext?.isValidConnection,
     };
 }
 
@@ -59,16 +57,11 @@ const namedInputPortTooltip = (port: INamedInputPortSpecification): React.JSX.El
     );
 };
 
-function createNamedInputHandle(
-    port: INamedInputPortSpecification,
-    handleId: number,
-    operatorContext?: IOperatorCreateContext,
-): HandleDefaultProps {
+function createNamedInputHandle(port: INamedInputPortSpecification, handleId: number): HandleDefaultProps {
     return {
         id: `${handleId}`,
         type: TARGET_HANDLE_TYPE,
         position: Position.Left,
-        isValidConnection: operatorContext?.isValidConnection,
         data: {
             extendedTooltip: namedInputPortTooltip(port),
         },
@@ -76,8 +69,8 @@ function createNamedInputHandle(
 }
 
 /** Creates a number of new input handles numbered through by index, i.e. starting with 0. */
-function createInputHandles(numberOfInputPorts: number, operatorContext?: IOperatorCreateContext) {
-    return rangeArray(numberOfInputPorts).map((nr) => createInputHandle(nr, operatorContext));
+function createInputHandles(numberOfInputPorts: number) {
+    return rangeArray(numberOfInputPorts).map((nr) => createInputHandle(nr));
 }
 
 /** The operations on a node. */
@@ -97,8 +90,6 @@ export interface IOperatorCreateContext {
     currentValue: (nodeId: string, parameterId: string) => RuleEditorNodeParameterValue;
     // Initialize node parameters
     initParameters: (nodeId: string, parameters: RuleOperatorNodeParameters) => any;
-    // Returns true if this is a valid connection
-    isValidConnection: (connection: Connection) => boolean;
     // The plugin ID of a node
     nodePluginId: (nodeId: string) => string | undefined;
     // Rule evaluation context
@@ -131,9 +122,9 @@ function createOperatorNode(
 
     const handles: HandleDefaultProps[] = [
         ...(isNamedPortSpecification(node.portSpecification)
-            ? node.portSpecification.inputPorts.map((port, idx) => createNamedInputHandle(port, idx, operatorContext))
-            : createInputHandles(numberOfInputPorts, operatorContext)),
-        { type: SOURCE_HANDLE_TYPE, position: Position.Right, isValidConnection: operatorContext.isValidConnection },
+            ? node.portSpecification.inputPorts.map((port, idx) => createNamedInputHandle(port, idx))
+            : createInputHandles(numberOfInputPorts)),
+        { type: SOURCE_HANDLE_TYPE, position: Position.Right },
     ];
     const editableParameterCount = Object.keys(node.parameters).filter((parameterId) =>
         operatorContext.operatorParameterSpecification.has(parameterId),
@@ -142,6 +133,7 @@ function createOperatorNode(
     const editBtn = (setAdjustedContentProps: React.Dispatch<React.SetStateAction<Partial<RuleNodeContentProps>>>) => (
         <IconButton
             name={operatorContext.readOnlyMode ? "item-viewdetails" : "item-edit"}
+            className="nopan"
             onClick={() => {
                 setAdjustedContentProps({
                     showEditModal: true,
@@ -250,7 +242,7 @@ function initNodeBaseIdsFactory() {
     const nodeBaseIdCounter: Map<string, number | undefined> = new Map();
 
     /** Init the node base IDs based on the provided elements. */
-    const initNodeBaseIds = (elements: Elements): void => {
+    const initNodeBaseIds = (elements: RuleEditorElement[]): void => {
         nodeBaseIdCounter.clear();
         elements.forEach((elem) => {
             if (isNode(elem)) {
@@ -313,20 +305,17 @@ function createEdgeFactory() {
             target: targetNodeId,
             type: edgeType,
             targetHandle: targetHandleId,
-            arrowHeadType: ArrowHeadType.ArrowClosed,
+            markerEnd: edgeType === "step" ? { type: MarkerType.ArrowClosed } : undefined,
         };
     };
 }
 
 // Helper methods for nodes and edges
-const isNode = (element: FlowElement & { source?: string }): boolean => !element.source;
-const asNode = (element: FlowElement | undefined): RuleEditorNode | undefined => {
-    return element && isNode(element) ? (element as RuleEditorNode) : undefined;
-};
-const isEdge = (element: FlowElement & { source?: string }): boolean => !isNode(element);
-const asEdge = (element: FlowElement | undefined): Edge | undefined => {
-    return element && isEdge(element) ? (element as Edge) : undefined;
-};
+const isNode = (element: RuleEditorElement): element is RuleEditorNode => !("source" in element);
+const asNode = (element?: RuleEditorElement): RuleEditorNode | undefined =>
+    element && isNode(element) ? element : undefined;
+const isEdge = (element: RuleEditorElement): element is Edge => "source" in element;
+const asEdge = (element?: RuleEditorElement): Edge | undefined => (element && isEdge(element) ? element : undefined);
 
 /** Return input handles. */
 const inputHandles = (node: RuleEditorNode) => {
@@ -348,37 +337,32 @@ const nonInputHandles = (node: RuleEditorNode) => {
 };
 
 /** Find the rule node by ID. */
-const nodeById = (elements: Elements, nodeId: string): RuleEditorNode | undefined => {
-    return asNode(elements.find((n) => isNode(n) && n.id === nodeId));
+const nodeById = (elements: RuleEditorElement[], nodeId: string): RuleEditorNode | undefined => {
+    return elements.find((element): element is RuleEditorNode => isNode(element) && element.id === nodeId);
 };
 
 /** Return all nodes with one of the given IDs. */
-const nodesById = (elements: Elements, nodeIds: string[]): RuleEditorNode[] => {
+const nodesById = (elements: RuleEditorElement[], nodeIds: string[]): RuleEditorNode[] => {
     const nodeIdSet = new Set(nodeIds);
-    return elements.filter((n) => isNode(n) && nodeIdSet.has(n.id)).map((n) => asNode(n)!!);
+    return elements.filter((element): element is RuleEditorNode => isNode(element) && nodeIdSet.has(element.id));
 };
 
-const edgeById = (elements: Elements, edgeId: string): Edge | undefined => {
-    return asEdge(elements.find((e) => isEdge(e) && e.id === edgeId));
-};
-
-const edgesById = (elements: Elements, edgeIds: string[]): Edge[] => {
-    const edgeIdSet = new Set(edgeIds);
-    return elements.filter((elem) => isEdge(elem) && edgeIdSet.has(asEdge(elem)!!.id)).map((elem) => asEdge(elem)!!);
+const edgeById = (elements: RuleEditorElement[], edgeId: string): Edge | undefined => {
+    return elements.find((element): element is Edge => isEdge(element) && element.id === edgeId);
 };
 
 /** Returns all nodes. */
-const elementNodes = (elements: Elements): RuleEditorNode[] => {
-    return elements.filter((elem) => isNode(elem)).map((node) => asNode(node)!!);
+const elementNodes = (elements: RuleEditorElement[]): RuleEditorNode[] => {
+    return elements.filter(isNode);
 };
 
 /** Returns all edges. */
-const elementEdges = (elements: Elements): Edge[] => {
-    return elements.filter((elem) => isEdge(elem)).map((edge) => asEdge(edge)!!);
+const elementEdges = (elements: RuleEditorElement[]): Edge[] => {
+    return elements.filter(isEdge);
 };
 
 // Layouts the nodes and returns a map with the new coordinates for the nodes
-const layoutGraph = (elements: Elements, zoomFactor: number, canvasId: string): Map<string, XYPosition> => {
+const layoutGraph = (elements: RuleEditorElement[], zoomFactor: number, canvasId: string): Map<string, XYPosition> => {
     const g = new dagre.graphlib.Graph();
     // Init defaults
     g.setGraph({});
@@ -400,7 +384,9 @@ const layoutGraph = (elements: Elements, zoomFactor: number, canvasId: string): 
     const sizes = nodeSizes(zoomFactor, canvasId);
     const addNode = (node: RuleEditorNode) => {
         const defaultHeight = (): number => {
-            const parameterCount = Object.values(node.data.businessData.originalRuleOperatorNode.parameters).length;
+            const parameterCount = Object.values(
+                node.data.businessData.originalRuleOperatorNode?.parameters ?? {},
+            ).length;
             return 100 + parameterCount * 75;
         };
         g.setNode(node.id, {
@@ -447,7 +433,7 @@ const nodeSizes = (zoomFactor: number, canvasId: string): Map<string, Size> => {
 };
 
 interface FindEdgeParameters {
-    elements: Elements;
+    elements: RuleEditorElement[];
     source?: string;
     target?: string;
     targetHandle?: string;
@@ -472,7 +458,7 @@ const findEdges = ({ elements, source, target, targetHandle }: FindEdgeParameter
 /** Layouts the nodes of the rule graph.
  *
  * Returns a map of the new node positions. */
-const autoLayout = (elements: Elements, zoomFactor: number, canvasId: string): Map<string, XYPosition> => {
+const autoLayout = (elements: RuleEditorElement[], zoomFactor: number, canvasId: string): Map<string, XYPosition> => {
     const nodes = elementNodes(elements);
     const center = graphCenter(nodes.filter((n) => n.position).map((n) => n.position));
     const newPositions = layoutGraph(elements, zoomFactor, canvasId);
@@ -532,7 +518,6 @@ export function ruleEditorModelUtilsFactory() {
         createNewOperatorNode,
         createOperatorNode,
         edgeById,
-        edgesById,
         elementNodes,
         elementEdges,
         findEdges,
