@@ -261,6 +261,8 @@ object AggregationDto {
 
   /** A failing aggregator is reported with the operator id. A parameter that it does not have is rejected. */
   def read(dto: AggregationDto)(implicit readContext: ReadContext): Aggregation = {
+    // Read first, so that a generated id does not clash with the id of an input
+    val inputs = dto.inputs.map(SimilarityOperatorDto.read)
     val id = identifier(dto.id, "aggregation")
     val aggregator =
       try {
@@ -269,7 +271,7 @@ object AggregationDto {
       } catch {
         case ex: Exception => throw new ValidationException(ex.getMessage, id, "Aggregation")
       }
-    Aggregation(id, dto.weight, aggregator, dto.inputs.map(SimilarityOperatorDto.read))
+    Aggregation(id, dto.weight, aggregator, inputs)
   }
 
   def write(value: Aggregation)(implicit writeContext: WriteContext[JsValue]): AggregationDto = {

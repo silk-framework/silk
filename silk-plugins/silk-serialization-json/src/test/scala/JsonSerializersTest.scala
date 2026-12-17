@@ -765,6 +765,14 @@ class JsonSerializersTest  extends AnyFlatSpec with Matchers with ConfigTestTrai
     aggregatorError.message should include ("weight")
   }
 
+  it should "not generate the id of an aggregation that one of its inputs has" in {
+    def aggregation(inputs: JsObject*): JsObject =
+      Json.obj(TYPE -> "Aggregation", "weight" -> 1, "aggregator" -> "min", "inputs" -> inputs, "parameters" -> Json.obj())
+    val operator = aggregation(aggregation(comparisonJson()) + (ID -> JsString("aggregation")))
+    val rule = JsonSerialization.fromJson[LinkageRule](linkageRuleJson("operator" -> operator))
+    rule.operator.toSeq.flatMap(op => op.id +: op.children.map(_.id)).map(_.toString) shouldBe Seq("aggregation1", "aggregation")
+  }
+
   "Operator tree JSON" should "report a failing transformer and an invalid path with the operator id" in {
 
     implicit val readContext: ReadContext = TestReadContext()
