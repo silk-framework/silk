@@ -14,12 +14,13 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import io.swagger.v3.oas.annotations.{Operation, Parameter}
 import org.silkframework.config.{MetaData, Task, TaskSpec}
 import org.silkframework.runtime.activity.UserContext
-import org.silkframework.runtime.plugin.{ParameterValues, PluginContext}
+import org.silkframework.runtime.plugin.{ParameterValues, PluginBackwardCompatibility, PluginContext}
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext}
-import org.silkframework.runtime.validation.BadUserInputException
+import org.silkframework.runtime.validation.{BadUserInputException, ValidationException}
+import org.silkframework.serialization.json.InputJsonSerializer.TRANSFORM_INPUT
 import org.silkframework.serialization.json.JsonSerializers._
 import org.silkframework.serialization.json.MetaDataSerializers._
-import org.silkframework.serialization.json.{JsonSerialization, JsonSerializers, TaskDto}
+import org.silkframework.serialization.json.{AggregationDto, ComparisonDto, JsonSerialization, JsonSerializers, SimilarityOperatorDto, TaskDto, TransformInputDto}
 import org.silkframework.workbench.utils.ErrorResult.ErrorResultFormat
 import org.silkframework.workbench.workspace.WorkbenchAccessMonitor
 import org.silkframework.workspace.{Project, ProjectTask, WorkspaceFactory}
@@ -207,12 +208,17 @@ class TaskApi @Inject() (accessMonitor: WorkbenchAccessMonitor) extends Injected
       if (patchData.keys.contains("templates")) Json.obj()
       else patchedParameters.foldLeft((currentData \ "templates").asOpt[JsObject].getOrElse(Json.obj()))(_ - _)
     val mergedJson = mergePatch(currentJson + ("data" -> (currentData + ("templates" -> keptTemplates))), request.body.as[JsObject])
-    // The task type is not an attribute of the plugin, it stays if the patch changes the plugin
-    val updatedJson = mergedJson + ("data" -> (Json.obj(TASKTYPE -> (currentData \ TASKTYPE).as[JsValue]) ++ (mergedJson \ "data").as[JsObject]))
+    // The attributes that do not belong to the plugin, e.g. 'readOnly' of a dataset, stay if the patch changes the plugin
+    val updatedJson = mergedJson + ("data" -> (currentData - TYPE - PARAMETERS - TEMPLATES ++ (mergedJson \ "data").as[JsObject]))
 
     // Update task
     implicit val readContext: ReadContext = ReadContext.fromProject(project)
-    val updatedTask = fromJson[Task[TaskSpec]](updatedJson)
+    val updatedTask =
+      try {
+        fromJson[Task[TaskSpec]](updatedJson)
+      } catch {
+        case ex: ValidationException => throw BadUserInputException(ex)
+      }
     if(updatedTask.id.toString != taskName) {
       throw new BadUserInputException(s"Inconsistent task identifiers: Got $taskName in URL, but ${updatedTask.id} in payload.")
     }
@@ -227,7 +233,8 @@ class TaskApi @Inject() (accessMonitor: WorkbenchAccessMonitor) extends Injected
     current ++ JsObject(patch.fields.map {
       case (key, patchValue: JsObject) =>
         current.value.get(key) match {
-          case Some(currentValue: JsObject) if !typeChanges(currentValue, patchValue) => key -> mergePatch(currentValue, patchValue)
+          case Some(currentValue: JsObject) if !typeChanges(currentValue, patchValue) =>
+            key -> mergePatch(dropOldPluginParameters(currentValue, patchValue), patchValue)
           case _ => key -> patchValue
         }
       case field => field
@@ -236,6 +243,23 @@ class TaskApi @Inject() (accessMonitor: WorkbenchAccessMonitor) extends Injected
 
   private def typeChanges(current: JsObject, patch: JsObject): Boolean = {
     (current \ TYPE).asOpt[String].zip((patch \ TYPE).asOpt[String]).exists { case (currentType, patchType) => currentType != patchType }
+  }
+
+  /** The attribute that names the plugin, by operator type. */
+  private val operatorPluginAttributes = Map(
+    SimilarityOperatorDto.COMPARISON -> ComparisonDto.METRIC,
+    SimilarityOperatorDto.AGGREGATION -> AggregationDto.AGGREGATOR,
+    TRANSFORM_INPUT -> TransformInputDto.FUNCTION
+  )
+
+  /** If the patch changes the plugin of a rule operator, the parameters of the old plugin are not valid for the new one. */
+  private def dropOldPluginParameters(operator: JsObject, patch: JsObject): JsObject = {
+    val pluginChanges = (operator \ TYPE).asOpt[String].flatMap(operatorPluginAttributes.get).exists { attribute =>
+      // A distance measure may be named by its old id
+      val oldIds = if(attribute == ComparisonDto.METRIC) PluginBackwardCompatibility.distanceMeasureIdMapping else Map.empty[String, String]
+      (patch \ attribute).asOpt[String].map(id => oldIds.getOrElse(id, id)).exists(!(operator \ attribute).asOpt[String].contains(_))
+    }
+    if(pluginChanges) operator - TEMPLATES + (PARAMETERS -> Json.obj()) else operator
   }
 
   @Operation(
