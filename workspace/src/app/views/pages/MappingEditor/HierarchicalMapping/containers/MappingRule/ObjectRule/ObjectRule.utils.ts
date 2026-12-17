@@ -50,9 +50,8 @@ export const defaultUriRule = (containerRuleId: string): PartialBy<IComplexMappi
     };
 
     return {
-        type: "complex",
+        type: "complexUri",
         operator,
-        sourcePaths: [],
         layout: {
             nodePositions: {},
         },

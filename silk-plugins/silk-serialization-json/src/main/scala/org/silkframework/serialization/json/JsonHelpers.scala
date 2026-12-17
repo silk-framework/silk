@@ -5,9 +5,11 @@ import java.time.format.DateTimeParseException
 
 import org.silkframework.entity.paths.UntypedPath
 import org.silkframework.runtime.serialization.ReadContext
-import org.silkframework.runtime.validation.ValidationException
+import org.silkframework.runtime.validation.{BadUserInputException, ValidationException}
 import org.silkframework.util.Identifier
 import play.api.libs.json._
+
+import scala.reflect.ClassTag
 
 /**
   * Helper methods for handling (Play) JSON.
@@ -187,14 +189,96 @@ object JsonHelpers {
   def identifier(json: JsValue, defaultId: String)(implicit readContext: ReadContext): Identifier = {
     optionalValue(json, ID) match {
       case Some(JsString(id)) =>
-        // Registered, so a later read without an id cannot derive the same name.
-        val explicitId = Identifier(id)
-        readContext.identifierGenerator.add(explicitId)
-        explicitId
+        identifier(Some(id), defaultId)
       case Some(_) =>
         throw JsonParseException("Value for attribute '" + ID + "' is not a String!")
       case None =>
+        identifier(None, defaultId)
+    }
+  }
+
+  /** The given id, or else one that is generated from the default id. */
+  def identifier(id: Option[String], defaultId: String)(implicit readContext: ReadContext): Identifier = {
+    id match {
+      case Some(explicitId) =>
+        // Registered, so a later read without an id cannot derive the same name.
+        val identifier = Identifier(explicitId)
+        readContext.identifierGenerator.add(identifier)
+        identifier
+      case None =>
         readContext.identifierGenerator.generate(defaultId)
+    }
+  }
+
+  /** Parses a DTO. A parse error becomes a [[BadUserInputException]] that names the JSON path, e.g. 'data.parameters'. */
+  def parseDto[T](json: JsValue, name: String)(implicit reads: Reads[T]): T = {
+    json.validate[T] match {
+      case JsSuccess(dto, _) =>
+        dto
+      case JsError(errors) =>
+        val errorStrings = errors.map { case (path, validationErrors) =>
+          val messages = validationErrors.map(error => readableMessage(error.message)).mkString(", ")
+          // Not using JsPath.toJsonString, which prefixes the path with Play's internal 'obj' root.
+          val pathString = path.path.map(_.toJsonString).mkString.stripPrefix(".")
+          if(pathString.isEmpty) messages else s"At '$pathString': $messages"
+        }
+        throw BadUserInputException(s"The $name JSON is invalid. " + errorStrings.mkString("; "))
+    }
+  }
+
+  /** The JSON attributes of a DTO, which are the fields of its case class. */
+  private[json] def attributesOf[T](implicit classTag: ClassTag[T]): Set[String] = {
+    classTag.runtimeClass.getDeclaredFields.map(_.getName).toSet
+  }
+
+  /** Reads of a DTO of a fixed type: 'type' may be omitted, but must not name another type. Strict as [[strictReads]]. */
+  private[json] def typedReads[T: ClassTag](typeName: String)(fields: Reads[T]): Reads[T] = {
+    val typeCheck = (__ \ JsonSerializers.TYPE).readNullable[String].flatMap {
+      case Some(other) if other != typeName => failAt[Unit](JsonSerializers.TYPE, s"must be '$typeName', but is '$other'")
+      case _ => Reads.pure(())
+    }
+    rejectUnknownAttributes(attributesOf[T] + JsonSerializers.TYPE, s"Valid attributes of type '$typeName' are", typeCheck.flatMap(_ => fields))
+  }
+
+  /** Reads that reject the attributes that the DTO does not have. They would be dropped silently otherwise. */
+  private[json] def strictReads[T: ClassTag](fields: Reads[T]): Reads[T] = {
+    rejectUnknownAttributes(attributesOf[T], "Valid attributes are", fields)
+  }
+
+  /** [[strictReads]] for a hand-written format: throws a [[BadUserInputException]] if the JSON is no object or has other attributes. */
+  def requireKnownAttributes(json: JsValue, validAttributes: Set[String], name: String): Unit = {
+    parseDto(json, name)(rejectUnknownAttributes(validAttributes, "Valid attributes are", Reads.pure(())))
+  }
+
+  private def rejectUnknownAttributes[T](validAttributes: Set[String], validLabel: String, fields: Reads[T]): Reads[T] = Reads {
+    case json: JsObject =>
+      val unknownAttributes = (json.keys.toSet -- validAttributes).toSeq.sorted
+      if(unknownAttributes.isEmpty) {
+        fields.reads(json)
+      } else {
+        JsError(s"unknown attribute(s): ${unknownAttributes.mkString(", ")}. $validLabel: ${validAttributes.toSeq.sorted.mkString(", ")}.")
+      }
+    case _ =>
+      JsError("error.expected.jsobject")
+  }
+
+  /** Writes the 'type' attribute in front of the other attributes. */
+  private[json] def typedWrites[T](typeName: String)(fields: OWrites[T]): OWrites[T] = {
+    OWrites(value => Json.obj(JsonSerializers.TYPE -> typeName) ++ fields.writes(value))
+  }
+
+  private[json] def failAt[T](attribute: String, message: String): Reads[T] = Reads(_ => JsError(__ \ attribute, message))
+
+  private def readableMessage(message: String): String = {
+    message match {
+      case "error.path.missing" => "attribute is missing"
+      case "error.expected.jsobject" => "attribute must be a JSON object"
+      case "error.expected.jsstring" => "attribute must be a string"
+      case "error.expected.jsarray" => "attribute must be an array"
+      case "error.expected.jsboolean" => "attribute must be a boolean"
+      case "error.expected.jsnumber" => "attribute must be a number"
+      case "error.expected.int" => "attribute must be an integer"
+      case other => other
     }
   }
 

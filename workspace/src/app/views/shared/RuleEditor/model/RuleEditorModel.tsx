@@ -65,6 +65,7 @@ import {
 } from "@eccenca/gui-elements";
 import { LINKING_NODE_TYPES } from "@eccenca/gui-elements/src/cmem/react-flow/configuration/typing";
 import StickyMenuButton from "../view/components/StickyMenuButton";
+import reactFlowUtils from "../../ReactFlow/ReactFlow.utils";
 import { InputPathFunctions } from "../view/ruleNode/PathInputOperator";
 import { RuleNodeMenu } from "../view/ruleNode/RuleNodeMenu";
 import { requestRuleOperatorPluginDetails } from "@ducks/common/requests";
@@ -2282,7 +2283,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
         const stickyNodes = current.elements.reduce((stickyNodes, elem) => {
             if (utils.isNode(elem) && elem.type === LINKING_NODE_TYPES.stickynote) {
                 const node = utils.asNode(elem)!;
-                stickyNodes.push(nodeDefaultUtils.transformNodeToStickyNode(node) as StickyNote);
+                stickyNodes.push(reactFlowUtils.stickyNoteOfNode(node));
             }
             return stickyNodes;
         }, [] as StickyNote[]);

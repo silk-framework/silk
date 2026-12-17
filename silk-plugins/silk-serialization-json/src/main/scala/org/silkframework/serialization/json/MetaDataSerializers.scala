@@ -5,7 +5,6 @@ import io.swagger.v3.oas.annotations.media.Schema.RequiredMode
 import org.silkframework.config.{MetaData, Tag}
 import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.users.User
-import org.silkframework.serialization.json.TransformedJsonFormat.TransformableJsonFormat
 import org.silkframework.util.Uri
 import org.silkframework.workspace.TagManager
 import play.api.libs.json.{Format, JsError, JsObject, Json, Reads}
@@ -121,7 +120,5 @@ object MetaDataSerializers {
     case _ =>
       JsError("error.expected.jsobject")
   }
-
-  implicit val metaDataJsonFormat: JsonFormat[MetaData] = new PlayJsonFormat[MetaDataPlain]().map(MetaDataPlain.toMetaData, MetaDataPlain.fromMetaData)
 
 }

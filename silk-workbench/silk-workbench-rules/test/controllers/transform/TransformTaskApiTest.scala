@@ -5,7 +5,7 @@ import org.silkframework.rule._
 import org.silkframework.serialization.json.JsonSerializers.{DATA, PARAMETERS}
 import org.silkframework.workspace.ProjectTask
 import org.silkframework.workspace.changes._
-import play.api.libs.json.{JsArray, JsNull, JsObject, JsString, JsValue, Json}
+import play.api.libs.json.{JsArray, JsObject, JsString, JsValue, Json}
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration._
@@ -327,7 +327,6 @@ class TransformTaskApiTest extends TransformTaskApiTestBase {
         {
           "type": "complex",
           "id": "$insertedAfterRuleId",
-          "sourcePath": "/source:prop23",
           "operator": {
               "function": "lowerCase",
               "id": "directRule",
@@ -696,7 +695,6 @@ class TransformTaskApiTest extends TransformTaskApiTestBase {
         "isAttribute" -> false
       ),
       "rules" -> Json.obj(
-        "uriRule" -> JsNull,
         "typeRules" -> Json.arr(),
         "propertyRules" -> JsArray(propertyRules)
       ),
@@ -789,6 +787,60 @@ class TransformTaskApiTest extends TransformTaskApiTestBase {
         }
       """
     }
+  }
+
+  "Return a URI rule as 'complexUri' if convertToComplex=true, so it can be sent back" in {
+    val uriRuleId = (jsonGetRequest(s"$baseUrl/transform/tasks/$project/$task/rule/objectRule") \ "rules" \ "uriRule" \ "id").as[String]
+    val ruleUrl = s"$baseUrl/transform/tasks/$project/$task/rule/$uriRuleId"
+    val json = jsonGetRequest(s"$ruleUrl?convertToComplex=true")
+    (json \ "type").as[String] mustBe "complexUri"
+    jsonPutRequest(ruleUrl)(json.toString)
+    (jsonGetRequest(ruleUrl) \ "type").as[String] mustBe "complexUri"
+  }
+
+  "Change the type of a rule, dropping the attributes of the old type" in {
+    val ruleUrl = s"$baseUrl/transform/tasks/$project/$task/rule/directRule"
+    jsonPutRequest(ruleUrl) {
+      """
+        {
+          "type": "complex",
+          "operator": {
+            "type": "transformInput",
+            "id": "lowerCase",
+            "function": "lowerCase",
+            "inputs": [{ "type": "pathInput", "id": "firstName", "path": "source:firstName" }],
+            "parameters": {}
+          }
+        }
+      """
+    }
+    val complexRule = jsonGetRequest(ruleUrl).as[JsObject]
+    (complexRule \ "type").as[String] mustBe "complex"
+    (complexRule \ "operator" \ "function").as[String] mustBe "lowerCase"
+    (complexRule \ "mappingTarget" \ "uri").as[String] mustBe "target:firstName"
+    (complexRule \ "metadata" \ "label").as[String] mustBe "updated direct rule label"
+    complexRule.keys must not contain "sourcePath"
+
+    jsonPutRequest(ruleUrl)("""{ "type": "direct", "sourcePath": "source:firstName" }""")
+    val directRule = jsonGetRequest(ruleUrl).as[JsObject]
+    (directRule \ "type").as[String] mustBe "direct"
+    (directRule \ "sourcePath").as[String] mustBe "source:firstName"
+    (directRule \ "mappingTarget" \ "uri").as[String] mustBe "target:firstName"
+    directRule.keys must not contain "operator"
+  }
+
+  "Return 400 for an unknown attribute, in an update and in a new rule" in {
+    val ruleUrl = s"$baseUrl/transform/tasks/$project/$task/rule/directRule"
+    val before = jsonGetRequest(ruleUrl)
+    val update = Await.result(client.url(ruleUrl).put(Json.parse("""{ "targetProperty": "target:lastName" }""")), 100.seconds)
+    update.status mustBe 400
+    update.body must include ("unknown attribute(s): targetProperty. Valid attributes of type 'direct' are: id, inputId, mappingTarget, metadata, sourcePath, type.")
+    jsonGetRequest(ruleUrl) mustBe before
+
+    val newRule = """{ "type": "direct", "sourcePath": "source:name", "mappingTarget": { "uri": "target:name", "property": "target:name" } }"""
+    val append = Await.result(client.url(s"$baseUrl/transform/tasks/$project/$task/rule/root/rules").post(Json.parse(newRule)), 100.seconds)
+    append.status mustBe 400
+    append.body must include ("At 'mappingTarget': unknown attribute(s): property.")
   }
 
   "Delete mapping rule" in {

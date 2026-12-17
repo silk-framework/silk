@@ -23,7 +23,7 @@ import { requestRuleOperatorPluginsDetails } from "@ducks/common/requests";
 import { IPluginDetails } from "@ducks/common/typings";
 import { IProjectTask } from "@ducks/shared/typings";
 import { requestRelatedItems, requestTaskData } from "@ducks/shared/requests";
-import { requestUpdateProjectTask } from "@ducks/workspace/requests";
+import { requestUpdateRuleBlockModel } from "./ruleBlock.requests";
 import { IViewActions } from "../../plugins/PluginRegistry";
 import RuleEditor, {
     RuleEditorExternalApi,
@@ -739,13 +739,7 @@ export const RuleBlockEditor = ({ projectId, ruleBlockTaskId, viewActions, insta
                     },
                 };
 
-                await requestUpdateProjectTask(projectId, ruleBlockTaskId, {
-                    data: {
-                        parameters: {
-                            ruleBlockModel: updatedModel,
-                        },
-                    },
-                });
+                await requestUpdateRuleBlockModel(projectId, ruleBlockTaskId, updatedModel);
                 applyPersistedPorts(nextPortDefinitions);
                 return {
                     success: true,

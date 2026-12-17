@@ -1,0 +1,24 @@
+{
+  "type" : "transformInput",
+  "id" : "replace",
+  "function" : "replace",
+  "inputs" : [ {
+    "type" : "pathInput",
+    "id" : "namePath",
+    "path" : "address/name"
+  }, {
+    "type" : "transformInput",
+    "id" : "lowerCase",
+    "function" : "lowerCase",
+    "inputs" : [ {
+      "type" : "pathInput",
+      "id" : "cityPath",
+      "path" : "city"
+    } ],
+    "parameters" : { }
+  } ],
+  "parameters" : {
+    "search" : "a",
+    "replace" : "b"
+  }
+}

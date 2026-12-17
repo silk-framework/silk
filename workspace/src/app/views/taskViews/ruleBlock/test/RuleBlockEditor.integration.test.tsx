@@ -8,7 +8,7 @@ import type { RuleBlockPort } from "../ruleBlock.types";
 const mockRegisterError = jest.fn();
 const mockRequestTaskData = jest.fn();
 const mockRequestRelatedItems = jest.fn();
-const mockRequestUpdateProjectTask = jest.fn();
+const mockRequestUpdateRuleBlockModel = jest.fn();
 const mockRequestRuleOperatorPluginsDetails = jest.fn();
 let RuleBlockEditor: typeof import("../RuleBlockEditor").RuleBlockEditor;
 let RuleBlockEditorOptionalContext: typeof import("../RuleBlockEditor").RuleBlockEditorOptionalContext;
@@ -23,7 +23,7 @@ describe("RuleBlockEditor integration", () => {
         mockRegisterError.mockReset();
         mockRequestTaskData.mockReset();
         mockRequestRelatedItems.mockReset();
-        mockRequestUpdateProjectTask.mockReset();
+        mockRequestUpdateRuleBlockModel.mockReset();
         mockRequestRuleOperatorPluginsDetails.mockReset();
     });
 
@@ -108,7 +108,7 @@ describe("RuleBlockEditor integration", () => {
             expect(notifications[1]).toHaveAttribute("data-intent", "warning");
             expect(notifications[1]).toHaveTextContent("taskViews.ruleBlock.warnings.unusedPorts");
         });
-        expect(mockRequestUpdateProjectTask).not.toHaveBeenCalled();
+        expect(mockRequestUpdateRuleBlockModel).not.toHaveBeenCalled();
     });
 });
 
@@ -380,8 +380,8 @@ const setupRuleBlockEditorIntegrationTest = () => {
         requestTaskData: (...args) => mockRequestTaskData(...args),
         requestRelatedItems: (...args) => mockRequestRelatedItems(...args),
     }));
-    jest.doMock("@ducks/workspace/requests", () => ({
-        requestUpdateProjectTask: (...args) => mockRequestUpdateProjectTask(...args),
+    jest.doMock("../ruleBlock.requests", () => ({
+        requestUpdateRuleBlockModel: (...args) => mockRequestUpdateRuleBlockModel(...args),
     }));
     jest.doMock("@ducks/common/requests", () => ({
         requestRuleOperatorPluginsDetails: (...args) => mockRequestRuleOperatorPluginsDetails(...args),

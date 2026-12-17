@@ -1,0 +1,29 @@
+{
+  "type" : "ruleBlockInput",
+  "id" : "ruleBlock",
+  "ruleBlockId" : "someRuleBlock",
+  "bindings" : [ {
+    "portId" : "firstInput",
+    "input" : {
+      "type" : "pathInput",
+      "id" : "namePath",
+      "path" : "address/name"
+    }
+  }, {
+    "portId" : "secondInput",
+    "input" : {
+      "type" : "transformInput",
+      "id" : "replace",
+      "function" : "replace",
+      "inputs" : [ {
+        "type" : "pathInput",
+        "id" : "zipPath",
+        "path" : "zip"
+      } ],
+      "parameters" : {
+        "search" : "a",
+        "replace" : "b"
+      }
+    }
+  } ]
+}

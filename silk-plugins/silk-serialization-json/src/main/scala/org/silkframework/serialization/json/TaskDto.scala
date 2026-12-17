@@ -6,7 +6,7 @@ import org.silkframework.config.{FixedNumberOfInputs, Task, TaskSpec}
 import org.silkframework.entity.EntitySchema
 import org.silkframework.runtime.activity.UserContext
 import org.silkframework.runtime.serialization.WriteContext
-import org.silkframework.runtime.validation.{BadUserInputException, ValidationException}
+import org.silkframework.runtime.validation.ValidationException
 import org.silkframework.serialization.json.MetaDataSerializers.{MetaDataPlain, metaDataFormat}
 import play.api.libs.functional.syntax._
 import play.api.libs.json._
@@ -45,7 +45,7 @@ case class TaskDto(@Schema(
                    ))
                    executionVariables: Option[Seq[TemplateVariableJson]],
                    @Schema(
-                     description = "The task type. Duplicated from 'data.taskType' for convenience. Ignored on requests.",
+                     description = "The task type. Duplicated from 'data.taskType' for convenience. Ignored on requests, but must not differ from 'data.taskType'.",
                      requiredMode = RequiredMode.NOT_REQUIRED,
                      accessMode = AccessMode.READ_ONLY,
                      implementation = classOf[String]
@@ -84,66 +84,40 @@ object TaskDto {
   implicit val taskDtoWrites: OWrites[TaskDto] = Json.writes[TaskDto]
 
   /**
-    * Strict reads of the canonical task JSON envelope. Response-only fields ('project',
-    * top-level 'taskType', 'properties', 'relations', 'schemata') and unknown fields are
-    * ignored, but not inside 'metadata', where an unknown field is rejected. An absent or
-    * empty id is represented as an empty string; the caller generates the id from the label
-    * in that case.
+    * Strict reads of the canonical task JSON. The response-only attributes ('project', 'taskType',
+    * 'properties', 'relations', 'schemata') are accepted and ignored, so that a fetched task can be
+    * sent back. An absent or empty id is read as an empty string, the caller generates it from the label.
     */
-  implicit val taskDtoReads: Reads[TaskDto] = (
+  implicit val taskDtoReads: Reads[TaskDto] = JsonHelpers.strictReads((
     (__ \ JsonSerializers.ID).readNullable[String] and
     (__ \ JsonSerializers.METADATA).readNullable[MetaDataPlain](MetaDataSerializers.strictMetaDataReads) and
     (__ \ JsonSerializers.TaskJsonFormat.EXECUTION_VARIABLES).readNullable[Seq[TemplateVariableJson]] and
+    (__ \ JsonSerializers.TASKTYPE).readNullable[String] and
     (__ \ JsonSerializers.DATA).read[TaskDataDto]
-  ) { (id, metadata, executionVariables, data) =>
+  ) { (id, metadata, executionVariables, taskType, data) =>
     TaskDto(
       id = id.map(_.trim).filter(_.nonEmpty).getOrElse(""),
       project = None,
       metadata = metadata,
       executionVariables = executionVariables,
-      taskType = data.taskType,
+      taskType = taskType,
       data = Some(data),
       properties = None,
       relations = None,
       schemata = None
     )
-  }
-
-  /**
-    * Parses the canonical task JSON, mapping parse errors to [[BadUserInputException]]s with
-    * readable messages that include the JSON path.
-    */
-  def parseTaskJson(value: JsValue): TaskDto = {
-    value.validate[TaskDto] match {
-      case JsSuccess(dto, _) =>
-        dto
-      case JsError(errors) =>
-        val errorStrings = errors.map { case (path, validationErrors) =>
-          val messages = validationErrors.map(readableMessage).mkString(", ")
-          jsonPath(path).map(p => s"At '$p': $messages").getOrElse(messages)
-        }
-        throw BadUserInputException("The task JSON is invalid. " + errorStrings.mkString("; "))
+  }).flatMap { dto =>
+    // Would be ignored otherwise
+    (dto.taskType, dto.data.flatMap(_.taskType)) match {
+      case (Some(taskType), Some(dataTaskType)) if taskType != dataTaskType =>
+        JsonHelpers.failAt(JsonSerializers.TASKTYPE, s"must be '$dataTaskType' as in '${JsonSerializers.DATA}.${JsonSerializers.TASKTYPE}', but is '$taskType'")
+      case (_, dataTaskType) =>
+        Reads.pure(dto.copy(taskType = dataTaskType))
     }
   }
 
-  /**
-    * The path of an attribute as the client sees it, e.g. 'data.parameters'.
-    * Not using JsPath.toJsonString, which prefixes the path with Play's internal 'obj' root.
-    */
-  private def jsonPath(path: JsPath): Option[String] = {
-    Some(path.path.map(_.toJsonString).mkString.stripPrefix(".")).filter(_.nonEmpty)
-  }
-
-  private def readableMessage(error: JsonValidationError): String = {
-    error.message match {
-      case "error.path.missing" => "attribute is missing"
-      case "error.expected.jsobject" => "attribute must be a JSON object"
-      case "error.expected.jsstring" => "attribute must be a string"
-      case "error.expected.jsarray" => "attribute must be an array"
-      case "error.expected.jsboolean" => "attribute must be a boolean"
-      case other => other
-    }
-  }
+  /** Parses the canonical task JSON. A parse error names the JSON path. */
+  def parseTaskJson(value: JsValue): TaskDto = JsonHelpers.parseDto[TaskDto](value, "task")
 }
 
 @Schema(description = "A task specification, i.e., the task type and its parameters.")

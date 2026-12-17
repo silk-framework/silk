@@ -1,0 +1,9 @@
+{
+  "type" : "uri",
+  "id" : "uri",
+  "pattern" : "urn:person:{id}",
+  "metadata" : {
+    "label" : "Rule label",
+    "description" : "Rule description"
+  }
+}

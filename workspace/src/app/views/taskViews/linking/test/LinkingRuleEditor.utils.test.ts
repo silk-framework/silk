@@ -6,7 +6,7 @@ import {
     RuleOperatorPluginType,
 } from "../../../shared/RuleEditor/RuleEditor.typings";
 import { PluginType } from "@ducks/shared/typings";
-import { IComparisonOperator } from "../linking.types";
+import { IAggregationOperator, IComparisonOperator } from "../linking.types";
 import { IRuleBlockInput, ITransformOperator } from "../../shared/rules/rule.typings";
 import ruleTestHelper from "../../shared/rules/tests/ruleTestHelper";
 
@@ -62,6 +62,31 @@ describe("Linking rule editor utils", () => {
             expect((tree.targetInput as ITransformOperator).inputs[0].id).toBe(expectedTargetInput);
             expect(tree.parameters.reverse).toBe(reverseParameterValue);
         });
+    });
+
+    it("should keep the weight and the threshold of an operator out of the plugin parameters", () => {
+        const nodes: IRuleOperatorNode[] = [
+            node({ nodeId: "inA", pluginId: "sourcePathInput" }),
+            node({ nodeId: "inB", pluginId: "targetPathInput" }),
+            node({
+                nodeId: "comparison",
+                inputs: ["inA", "inB"],
+                pluginType: "ComparisonOperator",
+                parameters: { threshold: "0.5", weight: "2", minChar: "a" },
+            }),
+            node({
+                nodeId: "aggregation",
+                inputs: ["comparison"],
+                pluginType: "AggregationOperator",
+                parameters: { weight: "3" },
+            }),
+        ];
+        const aggregation = utils.constructLinkageRuleTree(nodes) as IAggregationOperator;
+        const comparison = aggregation.inputs[0] as IComparisonOperator;
+        expect(aggregation.parameters).toEqual({});
+        expect(aggregation.weight).toBe(3);
+        expect(comparison.parameters).toEqual({ minChar: "a" });
+        expect([comparison.threshold, comparison.weight]).toEqual([0.5, 2]);
     });
 
     it("should convert reusable rule block nodes to linkage rule inputs using stable port IDs", () => {

@@ -4,7 +4,7 @@ import controllers.util.SerializationUtilsTest._
 import org.mockito.Mockito._
 
 import org.silkframework.config.MetaData
-import org.silkframework.rule.input.PathInput
+import org.silkframework.rule.input.Input
 import org.silkframework.runtime.serialization.{ReadContext, TestReadContext, WriteContext}
 import org.silkframework.runtime.validation.BadUserInputException
 import org.silkframework.serialization.json.JsonFormat
@@ -88,7 +88,7 @@ class SerializationUtilsTest extends AnyFlatSpec with Matchers with MockitoSugar
     val json = """{"type":"pathInput","id":"id","path":"/unknown:path"}"""
     when(r.body).thenReturn(AnyContentAsJson(Json.parse(json)))
     intercept[BadUserInputException] {
-      SerializationUtils.deserializeCompileTime[PathInput]("application/json") { requestBodyObj =>
+      SerializationUtils.deserializeCompileTime[Input]("application/json") { requestBodyObj =>
         null
       }
     }

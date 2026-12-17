@@ -2,7 +2,7 @@ import React from "react";
 import PropTypes from "prop-types";
 import { CardActions, CardContent, Divider, PropertyValuePair, Spacing } from "@eccenca/gui-elements";
 import _ from "lodash";
-import { getEditorHref, updateObjectMappingAsync } from "../../../store";
+import { getEditorHref, updateRuleAsync } from "../../../store";
 import ObjectMappingRuleForm from "./ObjectRuleForm";
 
 import { isClonableRule, isCopiableRule, isObjectRule, isRootRule, MESSAGES } from "../../../utils/constants";
@@ -110,10 +110,8 @@ class ObjectRule extends React.Component {
     };
 
     removeUriRule() {
-        const rule = _.cloneDeep(this.props.ruleData);
         const callbackFn = () => {
-            rule.rules.uriRule = null;
-            updateObjectMappingAsync(rule).subscribe(
+            updateRuleAsync(this.props.ruleData.id, { rules: { uriRule: null } }).subscribe(
                 () => {
                     EventEmitter.emit(MESSAGES.RELOAD, true);
                 },

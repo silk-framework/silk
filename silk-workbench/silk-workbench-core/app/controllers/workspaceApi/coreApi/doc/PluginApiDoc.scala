@@ -126,7 +126,6 @@ object PluginApiDoc {
               "type" : "root",
               "id" : "root",
               "rules" : {
-                "uriRule" : null,
                 "typeRules" : [ ],
                 "propertyRules" : [ ]
               },

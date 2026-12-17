@@ -1,0 +1,18 @@
+{
+  "type" : "direct",
+  "id" : "name",
+  "sourcePath" : "name",
+  "mappingTarget" : {
+    "uri" : "<urn:prop:name>",
+    "valueType" : {
+      "nodeType" : "IntValueType"
+    },
+    "isBackwardProperty" : false,
+    "isAttribute" : true
+  },
+  "metadata" : {
+    "label" : "Rule label",
+    "description" : "Rule description"
+  },
+  "inputId" : "namePath"
+}

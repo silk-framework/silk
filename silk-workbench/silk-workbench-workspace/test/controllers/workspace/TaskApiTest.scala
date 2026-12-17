@@ -12,14 +12,19 @@ import org.silkframework.execution.ExecutorRegistry
 import org.silkframework.entity.StringValueType
 import org.silkframework.plugins.dataset.rdf.datasets.{InMemoryDataset, SparqlDataset}
 import org.silkframework.plugins.dataset.rdf.tasks.SparqlSelectCustomTask
+import org.silkframework.rule.LinkSpec
+import org.silkframework.rule.input.TransformInput
+import org.silkframework.rule.plugins.distance.characterbased.{LevenshteinDistance, SubStringDistance}
+import org.silkframework.rule.similarity.Comparison
 import org.silkframework.runtime.plugin.PluginRegistry
 import org.silkframework.serialization.json.JsonSerializers.{DATA, ID, PARAMETERS, TASKTYPE, TYPE}
 import org.silkframework.util.Uri
 import org.silkframework.workspace.{TestCustomTask, WorkspaceFactory}
 import play.api.http.Status
 import play.api.libs.json._
+import play.api.libs.ws.WSResponse
 
-import scala.concurrent.Await
+import scala.concurrent.{Await, Future}
 import scala.concurrent.duration._
 import org.scalatest.matchers.must.Matchers
 
@@ -313,6 +318,71 @@ class TaskApiTest extends PlaySpec with IntegrationTestTrait with Matchers {
     (response.json \ DATA \ PARAMETERS \ "source" \ "typeUri").get mustBe JsString("owl:Class")
     (response.json \ DATA \ PARAMETERS \ "target" \ "typeUri").get mustBe JsString("<urn:schema:targetType>")
     (response.json \ DATA \ PARAMETERS \ "rule" \ "linkType").get mustBe JsString("owl:sameAs")
+  }
+
+  // Merged, the attributes of the old type are rejected for the new one
+  "replace an object whose type changes in a patch" in {
+    def patch(taskId: String, parameters: JsObject): Unit = {
+      checkResponse(client.url(s"$baseUrl/workspace/projects/$project/tasks/$taskId").patch(Json.obj(DATA -> Json.obj(PARAMETERS -> parameters))))
+    }
+    def uriRule(rule: JsObject): JsObject = Json.obj("mappingRule" -> Json.obj("rules" -> Json.obj("uriRule" -> rule)))
+    val constantUri = Json.obj(TYPE -> "transformInput", ID -> "constant", "function" -> "constantUri", "inputs" -> Json.arr(),
+      PARAMETERS -> Json.obj("value" -> "ex:myUri"))
+    patch(transformId, uriRule(Json.obj(TYPE -> "uri", "pattern" -> "http://example.org/{id}")))
+    patch(transformId, uriRule(Json.obj(TYPE -> "complexUri", "operator" -> constantUri)))
+    checkTransformTask("someType")
+
+    def path(id: String): JsObject = Json.obj(TYPE -> "pathInput", ID -> id, "path" -> "rdfs:label")
+    val comparison = Json.obj(TYPE -> "Comparison", ID -> "compare", "weight" -> 1, "indexing" -> true, "metric" -> "equality",
+      "sourceInput" -> Json.obj(TYPE -> "transformInput", ID -> "lower", "function" -> "lowerCase", "inputs" -> Json.arr(path("s")), PARAMETERS -> Json.obj()),
+      "targetInput" -> path("t"), PARAMETERS -> Json.obj())
+    patch(linkTaskId, Json.obj("rule" -> Json.obj("operator" -> comparison)))
+    patch(linkTaskId, Json.obj("rule" -> Json.obj("operator" -> Json.obj("sourceInput" -> path("s")))))
+    val operator = workspaceProject(project).task[LinkSpec](linkTaskId).data.rule.operator
+    operator.map(_.id.toString) mustBe Some("compare")
+    operator.toSeq.flatMap(_.children).map(_.id.toString) mustBe Seq("s", "t")
+
+    // Another plugin does not have the parameters of the current one
+    val pluginChange = "pluginChangeDataset"
+    workspaceProject(project).addAnyTask(pluginChange, DatasetSpec(SparqlDataset("http://endpoint"), Some(Uri("urn:uri")), readOnly = true))
+    checkResponse(client.url(s"$baseUrl/workspace/projects/$project/tasks/$pluginChange").patch(
+      Json.obj(DATA -> Json.obj(TYPE -> InMemoryDataset.pluginId, PARAMETERS -> Json.obj()))))
+    val changedDataset = workspaceProject(project).task[GenericDatasetSpec](pluginChange).data
+    changedDataset.plugin mustBe a[InMemoryDataset]
+    changedDataset.readOnly mustBe true
+    changedDataset.uriAttribute mustBe Some(Uri("urn:uri"))
+    workspaceProject(project).removeAnyTask(pluginChange, false)
+  }
+
+  // Merged, the parameters of the old plugin are rejected for the new one
+  "drop the parameters of a rule operator whose plugin changes in a patch" in {
+    def patchRequest(operator: JsObject): Future[WSResponse] = {
+      client.url(s"$baseUrl/workspace/projects/$project/tasks/$linkTaskId").patch(
+        Json.obj(DATA -> Json.obj(PARAMETERS -> Json.obj("rule" -> Json.obj("operator" -> operator)))))
+    }
+    def patchOperator(operator: JsObject): Comparison = {
+      checkResponse(patchRequest(operator))
+      workspaceProject(project).task[LinkSpec](linkTaskId).data.rule.operator.get.asInstanceOf[Comparison]
+    }
+    def path(id: String): JsObject = Json.obj(TYPE -> "pathInput", ID -> id, "path" -> "rdfs:label")
+    patchOperator(Json.obj(TYPE -> "Comparison", ID -> "compare", "weight" -> 1, "indexing" -> true, "metric" -> "levenshteinDistance",
+      "sourceInput" -> Json.obj(TYPE -> "transformInput", ID -> "source", "function" -> "constant", "inputs" -> Json.arr(), PARAMETERS -> Json.obj("value" -> "a")),
+      "targetInput" -> path("t"), PARAMETERS -> Json.obj("qGramsSize" -> "3", "minChar" -> "a")))
+
+    // The same plugin keeps the parameters that the patch does not name
+    val samePlugin = patchOperator(Json.obj("metric" -> "levenshteinDistance", PARAMETERS -> Json.obj("minChar" -> "b")))
+    samePlugin.metric mustBe LevenshteinDistance(qGramsSize = 3, minChar = 'b')
+
+    val otherPlugin = patchOperator(Json.obj("metric" -> "equality", "sourceInput" -> Json.obj("function" -> "lowerCase", "inputs" -> Json.arr(path("s")))))
+    otherPlugin.metric.pluginSpec.id.toString mustBe "equality"
+    otherPlugin.inputs.source.asInstanceOf[TransformInput].transformer.pluginSpec.id.toString mustBe "lowerCase"
+
+    // 'substring' is the old id of 'substringDistance'
+    patchOperator(Json.obj("metric" -> "substringDistance", PARAMETERS -> Json.obj("granularity" -> "5")))
+    patchOperator(Json.obj("metric" -> "substring", "threshold" -> 0.2)).metric mustBe SubStringDistance("5")
+
+    val rejected = checkResponseExactStatusCode(patchRequest(Json.obj(PARAMETERS -> Json.obj("unknownParameter" -> "1"))), Status.BAD_REQUEST)
+    (rejected.json \ "detail").as[String] must include ("unknownParameter")
   }
 
   "post workflow task" in {

@@ -164,6 +164,14 @@ const fromType = (
     return ruleUtils.fromType(convertNode(ruleOperatorNode));
 };
 
+/** The parameters of the plugin. The editor keeps the weight and the threshold of the operator with them, the backend rejects them there. */
+const pluginParameters = (ruleOperatorNode: IRuleOperatorNode, operatorAttributes: string[]) =>
+    Object.fromEntries(
+        Object.entries(ruleOperatorNode.parameters)
+            .filter(([parameterKey]) => !operatorAttributes.includes(parameterKey))
+            .map(([parameterKey, parameterValue]) => [parameterKey, parameterValue ?? ""]),
+    );
+
 const convertRuleOperatorNodeToSimilarityOperator = (
     ruleOperatorNode: IRuleOperatorNode | undefined,
     ruleOperatorNodes: Map<string, IRuleOperatorNode>,
@@ -188,12 +196,7 @@ const convertRuleOperatorNodeToSimilarityOperator = (
                 ),
                 id: ruleOperatorNode.nodeId,
                 indexing: true, // FIXME: Should this be part of the config in the UI?
-                parameters: Object.fromEntries(
-                    Object.entries(ruleOperatorNode.parameters).map(([parameterKey, parameterValue]) => [
-                        parameterKey,
-                        parameterValue ?? "",
-                    ]),
-                ),
+                parameters: pluginParameters(ruleOperatorNode, ["threshold", "weight"]),
                 type: "Comparison",
                 threshold: parseFloat(ruleEditorNodeParameterValue(ruleOperatorNode.parameters["threshold"])!!),
                 weight: parseInt(ruleEditorNodeParameterValue(ruleOperatorNode.parameters["weight"])!!),
@@ -229,12 +232,7 @@ const convertRuleOperatorNodeToSimilarityOperator = (
                                 ruleOperatorNodes,
                             )!!,
                     ),
-                parameters: Object.fromEntries(
-                    Object.entries(ruleOperatorNode.parameters).map(([parameterKey, parameterValue]) => [
-                        parameterKey,
-                        parameterValue ?? "",
-                    ]),
-                ),
+                parameters: pluginParameters(ruleOperatorNode, ["weight"]),
                 type: "Aggregation",
                 weight: parseInt(ruleEditorNodeParameterValue(ruleOperatorNode.parameters["weight"])!!),
             };

@@ -1,0 +1,5 @@
+{
+  "type" : "pathInput",
+  "id" : "namePath",
+  "path" : "address/name"
+}

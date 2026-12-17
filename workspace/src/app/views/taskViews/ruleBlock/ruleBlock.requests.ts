@@ -23,3 +23,16 @@ export const requestRuleBlockEvaluation = async (
         body: ruleBlockModel,
     });
 };
+
+/** Replaces the model of a rule block task as a whole. The task PATCH would merge it into the stored one. */
+export const requestUpdateRuleBlockModel = async (
+    projectId: string,
+    taskId: string,
+    ruleBlockModel: IRuleBlockModel,
+): Promise<FetchResponse<void>> => {
+    return fetch({
+        url: projectApi(`/${projectId}/tasks/${taskId}/ruleBlockModel`),
+        method: "PUT",
+        body: ruleBlockModel,
+    });
+};

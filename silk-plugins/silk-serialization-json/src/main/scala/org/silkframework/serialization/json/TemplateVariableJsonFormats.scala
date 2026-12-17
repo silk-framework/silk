@@ -65,7 +65,10 @@ object TemplateVariableJson {
     }
   }
 
-  implicit val templateVariableFormat: OFormat[TemplateVariableJson] = Json.format[TemplateVariableJson]
+  implicit val templateVariableFormat: OFormat[TemplateVariableJson] = {
+    val format = Json.format[TemplateVariableJson]
+    OFormat(JsonHelpers.strictReads[TemplateVariableJson](format), format)
+  }
 }
 
 @Schema(description = "A list of template variables.")

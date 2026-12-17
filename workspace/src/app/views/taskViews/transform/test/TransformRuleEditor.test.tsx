@@ -199,6 +199,9 @@ describe("TransformRuleEditor alternative saves", () => {
             });
         });
         const savedRule = jest.mocked(putTransformRule).mock.calls[0][3];
+        // Derived by the backend, a URI rule does not have them at all
+        expect(originalRule).toHaveProperty("sourcePaths");
+        expect(savedRule).not.toHaveProperty("sourcePaths");
         jest.mocked(requestTransformRule).mockResolvedValue(fetchResponse(savedRule));
         expect(await mockEditorCallbacks.fetchRuleData("project", "task")).toEqual(savedRule);
         expect(requestTransformRule).toHaveBeenCalledWith("project", "task", originalRule.id);

@@ -26,9 +26,10 @@ export interface IDirectTransformRule extends ITransformRule {
 }
 
 export interface IComplexMappingRule extends ITransformRule {
-    type: "complex";
-    /** All used input paths. Silk path syntax. */
-    sourcePaths: string[];
+    /** A URI rule is of type "complexUri". */
+    type: "complex" | "complexUri";
+    /** All used input paths. Silk path syntax. Derived by the backend, only returned for type "complex". */
+    sourcePaths?: string[];
     /** The rule operator tree. */
     operator: IValueInput;
     /** Rule operator layout information. */
