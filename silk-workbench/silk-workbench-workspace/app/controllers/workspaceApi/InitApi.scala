@@ -69,7 +69,7 @@ case class InitApi @Inject()() extends InjectedController with UserContextAction
     responses = Array(
       new ApiResponse(
         responseCode = "200",
-        description = "The `emptyWorkspace` parameter signals if the workspace is empty or contains at least one project. The `initialLangauge` parameter returns the initial language (either 'de' or 'en') that has been extracted from the Accept-language HTTP header send by the browser. The `maxFileUploadSize` specifies the max. file size in bytes. The `dmBaseUrl` is optional and returns the base URL, if configured in the DI config via parameter eccencaDataManager.baseUrl. The `dmModuleLinks` are only available if the DM base URL is defined. These are configured links to DM modules.",
+        description = "The `emptyWorkspace` parameter signals if the workspace is empty or contains at least one project. The `initialLanguage` parameter returns the initial language ('de', 'en', or 'fr') selected from the browser's `Accept-Language` header, with 'en' as the default. The `maxFileUploadSize` specifies the max. file size in bytes. The `dmBaseUrl` is optional and returns the base URL, if configured in the DI config via parameter eccencaDataManager.baseUrl. The `dmModuleLinks` are only available if the DM base URL is defined. These are configured links to DM modules.",
         content = Array(
           new Content(
             mediaType = "application/json",
@@ -99,7 +99,7 @@ case class InitApi @Inject()() extends InjectedController with UserContextAction
     Ok(withDefaultProjectPageSuffix)
   }
 
-  val supportedLanguages = Set("en", "de")
+  val supportedLanguages = Set("en", "de", "fr")
 
   /** The initial UI language, extracted from the accept-language header. */
   private def initialLanguage(request: Request[AnyContent]): String = {

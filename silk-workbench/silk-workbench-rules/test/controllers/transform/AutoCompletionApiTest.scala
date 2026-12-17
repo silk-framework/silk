@@ -70,6 +70,18 @@ class AutoCompletionApiTest extends TransformTaskApiTestBase {
     )
   }
 
+  "include the domain and range of an object property in target property completions" in {
+    val url = s"$baseUrl/transform/tasks/$project/$task/rule/root/completions/targetProperties?term=depiction"
+    val response = jsonPostRequest(url)("{}")
+    val imageProperty = response.as[Seq[JsObject]].find(c => (c \ "value").as[String] == "foaf:img").get
+    val extra = (imageProperty \ "extra").as[JsObject]
+
+    (extra \ "range").as[JsObject] mustEqual Json.obj("uri" -> "http://xmlns.com/foaf/0.1/Image", "label" -> "Image")
+    (extra \ "domain").asOpt[JsObject] mustEqual Some(
+      Json.obj("uri" -> "http://xmlns.com/foaf/0.1/Person", "label" -> "Person")
+    )
+  }
+
   private def uri(name: String) = "https://ns.eccenca.com/source/" + name
 
   private def setup() = {

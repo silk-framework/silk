@@ -25,6 +25,11 @@ lerna-debug.log
 node_modules
 yarn-error.log
 public
+# Play serves these checked-in assets from the Workbench Core public directory.
+!/silk-workbench/silk-workbench-core/public/
+/silk-workbench/silk-workbench-core/public/*
+!/silk-workbench/silk-workbench-core/public/configView.css
+!/silk-workbench/silk-workbench-core/public/configView.js
 workspace/junit.xml
 workspace/coverage
 workspace/stats.json
