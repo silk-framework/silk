@@ -123,6 +123,7 @@ export const useInvisibleCharacterCleanUpModal = ({
                 onClick={openModal}
                 name={"state-warning"}
                 text={t("InvisibleCharacterHandling.iconTooltip")}
+                aria-label={t("InvisibleCharacterHandling.reviewCharacters")}
             />
         ) : undefined,
     };
