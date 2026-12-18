@@ -11,6 +11,8 @@ export interface IFetchOptions {
         [key: string]: string | boolean | number | undefined | null;
     };
     headers?: any;
+    /** Cancels the request once aborted; it then rejects as cancelled. */
+    signal?: AbortSignal;
 }
 
 // Add a request interceptor
@@ -33,15 +35,13 @@ export const fetch = async <T = any>({
     method = "GET",
     headers = {},
     query,
+    signal,
 }: IFetchOptions): Promise<FetchResponse<T> | never> => {
-    const curToken = axios.CancelToken.source();
-    const cToken = curToken.token;
-
     let config: AxiosRequestConfig = {
         method,
         url,
-        cancelToken: cToken,
         data: body,
+        signal,
     };
 
     config.headers = {

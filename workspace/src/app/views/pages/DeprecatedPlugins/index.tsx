@@ -16,7 +16,7 @@ import { SERVE_PATH } from "../../../constants/path";
 import { requestDeprecatedPlugins } from "@ducks/common/requests";
 import { DeprecatedPluginsSidebar } from "./DeprecatedPluginsSidebar";
 import { DeprecatedPluginsList } from "./DeprecatedPluginsList";
-import { useHistory, useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { usePageContextContribution } from "../../../contexts/ApplicationContextRegistry";
 
 export interface DeprecatedPluginsModel {
@@ -46,7 +46,7 @@ export default function DeprecatedPlugins() {
     const [hasLoaded, setHasLoaded] = useState(false);
     const { registerError } = useErrorHandler();
     const [t] = useTranslation();
-    const history = useHistory();
+    const navigate = useNavigate();
     const location = useLocation();
 
     const selectedPluginKey = useMemo(() => {
@@ -60,7 +60,7 @@ export default function DeprecatedPlugins() {
         } else {
             params.delete("plugin");
         }
-        history.replace({ search: params.toString() });
+        void navigate({ search: params.toString() }, { replace: true });
     };
 
     const breadcrumbs = [
@@ -128,7 +128,7 @@ export default function DeprecatedPlugins() {
         if (!isValidSelection) {
             const params = new URLSearchParams(location.search);
             params.set("plugin", pluginGroups[0].pluginId);
-            history.replace({ search: params.toString() });
+            void navigate({ search: params.toString() }, { replace: true });
         }
     }, [pluginGroups]);
 

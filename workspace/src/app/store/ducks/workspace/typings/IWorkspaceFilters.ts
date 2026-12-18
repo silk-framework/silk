@@ -29,10 +29,6 @@ export interface ISortersState {
      * Contains available sorters, received from search results request
      */
     list: ISorterListItemState[];
-    /**
-     * Applied sorters with directions
-     */
-    applied: IAppliedSorterState;
 }
 
 export interface IFacetKeywordsState {

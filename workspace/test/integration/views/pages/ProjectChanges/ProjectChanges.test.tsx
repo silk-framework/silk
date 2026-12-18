@@ -445,7 +445,7 @@ describe("Project changes", () => {
     it.each([1, 3])("filters a conversation from page %s with one history entry", async (page) => {
         const history = createBrowserHistory();
         const wrapper = renderWrapper(<ChangeList projectId={PROJECT_ID} />, history, {
-            workspace: { filters: { pagination: { current: page, limit: 25, offset: (page - 1) * 25, total: 100 } } },
+            workspace: { filters: { pagination: { current: page, total: 100 } } },
         });
         await waitFor(() => checkRequestMade(searchUrl, "POST", { offset: (page - 1) * 25 }, true));
         await act(async () => {
@@ -475,6 +475,24 @@ describe("Project changes", () => {
         } finally {
             stopListening();
         }
+    });
+
+    it("shows no rows of the previous search while a new search loads", async () => {
+        const wrapper = await loadChangeList();
+        clickFoundElement(wrapper, byTestId("change-conversation-5"));
+        await waitFor(() =>
+            checkRequestMade(
+                searchUrl,
+                "POST",
+                { facets: [{ facetId: "changeConversation", type: "keyword", keywordIds: ["conversation-a"] }] },
+                true,
+            ),
+        );
+        expect(wrapper.container.querySelectorAll("tbody tr")).toHaveLength(0);
+        await act(async () => {
+            mockAxios.mockResponseFor({ url: searchUrl }, mockedAxiosResponse({ data: searchAnswer([mappingChange]) }));
+        });
+        await waitFor(() => expect(wrapper.container.querySelectorAll("tbody tr")).toHaveLength(1));
     });
 
     it("should link to an available companion conversation while preserving journal filters and the hash", async () => {
@@ -724,7 +742,7 @@ describe("Project changes", () => {
 
     it("previews unreviewed changes across all pages and excludes entries newer than the fetched review boundary", async () => {
         const wrapper = renderWrapper(<ChangeList projectId={PROJECT_ID} />, createBrowserHistory(), {
-            workspace: { filters: { pagination: { current: 2, limit: 25, offset: 25 } } },
+            workspace: { filters: { pagination: { current: 2 } } },
         });
         await waitFor(() => checkRequestMade(searchUrl, "POST", { offset: 25 }, true));
         await act(async () => {

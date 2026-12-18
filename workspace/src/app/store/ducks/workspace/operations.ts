@@ -4,25 +4,23 @@ import selectors from "./selectors";
 import { filtersSlice } from "./filtersSlice";
 import { previewSlice } from "./previewSlice";
 import { routerOp } from "@ducks/router";
+import { WorkbenchThunk } from "@ducks/router/navigation";
 import { IFacetState, IFiltersState } from "@ducks/workspace/typings";
 import { workspaceSel } from "@ducks/workspace";
 import qs, { ParsedQs } from "qs";
 import { fetchWarningListAsync, fetchWarningMarkdownAsync } from "@ducks/workspace/widgets/warning.thunk";
 import { fetchResourcesListAsync } from "@ducks/workspace/widgets/file.thunk";
-import { commonSel } from "@ducks/common";
 import { ISearchListRequest, ISearchListResponse, requestSearchList } from "@ducks/workspace/requests";
 import { FetchResponse } from "../../../services/fetch/responseInterceptor";
-import { GlobalTableBaseConfig } from "../../../hooks/useStoreGlobalTableSettings";
+import { GlobalTableBaseConfig, GlobalTableTypes, tablePageSize } from "../../../hooks/useStoreGlobalTableSettings";
 
 const {
     updateResultTotal,
     updateFacets,
     updateSorters,
-    applySorter,
     applyFilters,
     applyFacet,
     changePage,
-    changeProjectsLimit,
     removeFacet,
     resetFilters,
 } = filtersSlice.actions;
@@ -32,11 +30,22 @@ const { setLoading, setError, fetchList, fetchListSuccess } = previewSlice.actio
 const ARRAY_DELIMITER = "|";
 const VALUE_DELIMITER = ",";
 
-/**
- * Update the search query in url
- */
-const updateQueryString = () => {
-    return (dispatch, getState) => {
+let latestListRequest = 0;
+
+/** Hides the results of a superseded search, and ignores the answers of all requests started before. */
+const supersedeListResults = () => {
+    return (dispatch) => {
+        latestListRequest++;
+        batch(() => {
+            dispatch(fetchList());
+            dispatch(setLoading(true));
+        });
+    };
+};
+
+/** Writes the search parameters into the URL. A changed URL makes the page search again, so its results are hidden. */
+const updateQueryString = (): WorkbenchThunk => {
+    return (dispatch, getState, navigation) => {
         const state = getState();
         const { preservedQueryKeys }: IFiltersState = state.workspace.filters;
 
@@ -51,7 +60,11 @@ const updateQueryString = () => {
             f_keys: appliedFacets.map((o) => o.keywordIds.join(ARRAY_DELIMITER)),
         };
 
+        const previousSearch = navigation.location().search;
         dispatch(routerOp.setQueryString(queryParams, { preserveKeys: preservedQueryKeys }));
+        if (navigation.location().search !== previousSearch) {
+            dispatch(supersedeListResults());
+        }
     };
 };
 
@@ -137,20 +150,26 @@ const setupFiltersFromQs = (queryString: string) => {
     };
 };
 
-/**
- * Fetch the search results
- * by provided filters
- */
-const fetchListAsync = (
-    tableSettings: GlobalTableBaseConfig | undefined = undefined,
-    fetcher: ((payload: ISearchListRequest) => Promise<FetchResponse<ISearchListResponse>>) | undefined = undefined,
-    customDefaultLimit: number | undefined = undefined,
-    signal?: AbortSignal,
-) => {
+export interface SearchListScope {
+    /** The project the list belongs to; omitted for the global list. Never taken from the applied filters. */
+    projectId?: string;
+    /** The list's table, whose settings alone hold its page size and sorting. */
+    table: GlobalTableTypes;
+    tableSettings: GlobalTableBaseConfig | undefined;
+    fetcher?: (payload: ISearchListRequest, signal?: AbortSignal) => Promise<FetchResponse<ISearchListResponse>>;
+    /** Cancels the request once aborted and ignores its results, e.g. after the requesting page has unmounted. */
+    signal?: AbortSignal;
+}
+
+/** Fetches the search results of the given scope, with the applied filters, facets, sorting and pagination.
+ * All pages share one list, so only the most recent request may update it. */
+const fetchListAsync = ({ projectId, table, tableSettings, fetcher, signal }: SearchListScope) => {
     return async (dispatch, getState) => {
         if (signal?.aborted) {
             return;
         }
+        const requestId = ++latestListRequest;
+        const isCurrent = () => !signal?.aborted && requestId === latestListRequest;
         dispatch(fetchList());
 
         batch(() => {
@@ -159,48 +178,39 @@ const fetchListAsync = (
         });
         // get applied pagination values
         const state = getState();
-        const { limit, offset } = selectors.paginationSelector(state);
+        const { current } = selectors.paginationSelector(state);
         const appliedFilters = selectors.appliedFiltersSelector(state);
         const appliedFacets = selectors.appliedFacetsSelector(state);
-        const sorters = selectors.sortersSelector(state);
-        const projectId = commonSel.currentProjectIdSelector(state);
+        const pageSize = tablePageSize(table, tableSettings);
 
         const body: ISearchListRequest = {
-            limit: customDefaultLimit || tableSettings?.pageSize || limit,
-            offset,
+            limit: pageSize,
+            offset: (current - 1) * pageSize,
         };
-
-        if (tableSettings) {
-            if (tableSettings.sortBy) {
-                body.sortBy = tableSettings.sortBy;
-            }
-            if (tableSettings.sortOrder) {
-                body.sortOrder = tableSettings.sortOrder;
-            }
-        } else if (sorters.applied.sortBy) {
-            body.sortBy = sorters.applied.sortBy;
-            body.sortOrder = sorters.applied.sortOrder;
+        if (tableSettings?.sortBy) {
+            body.sortBy = tableSettings.sortBy;
+        }
+        if (tableSettings?.sortOrder) {
+            body.sortOrder = tableSettings.sortOrder;
         }
 
-        if (projectId) {
-            body.project = projectId;
-        }
-
-        // get filters
         Object.keys(appliedFilters).forEach((filter) => {
-            if (filter.length) {
+            if (filter.length && filter !== "project") {
                 body[filter] = appliedFilters[filter];
             }
         });
+        if (projectId) {
+            body.project = projectId;
+        }
 
         // get facets
         body.facets = appliedFacets.map((facet) => facet);
 
         try {
             const { total, facets, results, sortByProperties } = fetcher
-                ? (await fetcher(body))?.data
-                : await requestSearchList(body);
-            if (signal?.aborted) {
+                ? (await fetcher(body, signal))?.data
+                : await requestSearchList(body, signal);
+            if (!isCurrent()) {
                 return;
             }
             batch(() => {
@@ -215,11 +225,11 @@ const fetchListAsync = (
                 dispatch(updateSorters(sortByProperties));
             });
         } catch (e) {
-            if (!signal?.aborted) {
+            if (isCurrent()) {
                 dispatch(setError(e));
             }
         } finally {
-            if (!signal?.aborted) {
+            if (isCurrent()) {
                 dispatch(setLoading(false));
             }
         }
@@ -235,27 +245,11 @@ const applyFiltersOp = (filter) => {
     };
 };
 
-const applySorterOp = (sorter: { sortBy: string; sortOrder: string }) => {
-    return (dispatch) => {
-        batch(() => {
-            dispatch(applySorter(sorter));
-        });
-    };
-};
-
 const changePageOp = (page: number) => {
     return (dispatch) => {
         batch(() => {
             dispatch(changePage(page));
             dispatch(updateQueryString());
-        });
-    };
-};
-
-const changeLimitOp = (value: number) => {
-    return (dispatch) => {
-        batch(() => {
-            dispatch(changeProjectsLimit(value));
         });
     };
 };
@@ -290,9 +284,7 @@ const toggleFacetOp = (facet: IFacetState, keywordId: string) => {
 const workspaceOps = {
     fetchListAsync,
     applyFiltersOp,
-    applySorterOp,
     changePageOp,
-    changeLimitOp,
     toggleFacetOp,
     setupFiltersFromQs,
     fetchWarningListAsync,
@@ -300,7 +292,6 @@ const workspaceOps = {
     fetchResourcesListAsync,
     resetFilters,
     applyFilters,
-    changeProjectsLimit,
 };
 
 export default workspaceOps;

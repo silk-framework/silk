@@ -27,6 +27,7 @@ import { AlternativeTaskUpdateFunction } from "@ducks/common/typings";
 import { FixTaskDataNotFoundModal } from "./FixTaskDataNotFoundModal";
 import { TaskParameterValues } from "./TaskLoadingError.typing";
 import { AppDispatch } from "store/configureStore";
+import { useCurrentProjectTask } from "../../../../hooks/useCurrentProjectTask";
 
 interface Props {
     refreshProjectPage: () => any;
@@ -35,7 +36,7 @@ interface Props {
 export const ProjectTaskLoadingErrors = ({ refreshProjectPage }: Props) => {
     const { registerErrorI18N } = useErrorHandler();
     const dispatch = useDispatch<AppDispatch>();
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
     const warningList = useSelector(workspaceSel.warningListSelector);
     const { cachedArtefactProperties } = useSelector(commonSel.artefactModalSelector);
     /** The modal will be shown if no original task data was found. The modal will offer to reload the task without any adaptions. */

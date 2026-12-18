@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router";
+import { useLocation, useParams } from "react-router";
 import { batch, useDispatch, useSelector } from "react-redux";
 import {
     Divider,
@@ -17,7 +17,6 @@ import {
 } from "@eccenca/gui-elements";
 import { workspaceOp, workspaceSel } from "@ducks/workspace";
 import { commonSel } from "@ducks/common";
-import { routerSel } from "@ducks/router";
 import { filtersSlice } from "@ducks/workspace/filtersSlice";
 import { previewSlice } from "@ducks/workspace/previewSlice";
 import { AppDispatch } from "store/configureStore";
@@ -42,14 +41,12 @@ import { ChangeConversationLabel, CONVERSATION_FACET } from "./ChangeSource";
 import { CONVERSATION_PARAM, HIGHLIGHT_CONVERSATION_PARAM } from "../../../constants/queryParams";
 import { changeSearchMatches } from "./changeSearchQuery";
 
-const PAGE_SIZE = 25;
-
 /** The change journal of a project: what has been changed, searched and filtered, and reverting single changes. */
 const ProjectChangesPage = ({ projectId }: { projectId: string }) => {
     const [t] = useTranslation();
     const dispatch = useDispatch<AppDispatch>();
     const { registerError } = useErrorHandler();
-    const qs = useSelector(routerSel.routerSearchSelector) || "";
+    const qs = useLocation().search;
     const highlightConversation = new URLSearchParams(qs).get(HIGHLIGHT_CONVERSATION_PARAM);
     const sorters = useSelector(workspaceSel.sortersSelector);
     const appliedFilters = useSelector(workspaceSel.appliedFiltersSelector);
@@ -140,7 +137,6 @@ const ProjectChangesPage = ({ projectId }: { projectId: string }) => {
             dispatch(filtersSlice.actions.updateFacets([]));
             dispatch(filtersSlice.actions.updateSorters([]));
             dispatch(filtersSlice.actions.changePage(1));
-            dispatch(filtersSlice.actions.changeProjectsLimit(tableSettings.pageSize ?? PAGE_SIZE));
             dispatch(workspaceOp.setupFiltersFromQs(qs));
         });
         setReady(true);
@@ -166,14 +162,10 @@ const ProjectChangesPage = ({ projectId }: { projectId: string }) => {
         }
     }, [qs, ready, appliedFilters, appliedFacets, pagination.current, dispatch]);
 
-    // The store's default sorter is the workspace search's recently viewed order, which the journal has not: its one
-    // sort property, time, is active from the start, newest first, which is also the server's order without a property
-    const changeSorters = {
-        list: sorters.list.filter((sorter) => sorter.id),
-        applied: { sortBy: tableSettings.sortBy || "time", sortOrder: tableSettings.sortOrder || "DESC" },
-    };
+    // The store's default sorter is the workspace search's recently viewed order, which the journal has not
+    const changeSorters = { list: sorters.list.filter((sorter) => sorter.id) };
 
-    // The search bar also fires for the query it was handed, e.g. the URL's; applying it again would clear the facets.
+    // Applying the query again, e.g. after typing back to it, would clear the facets.
     // Enter, whose default would search the unchanged query as well, reloads the list instead (onEnter)
     const appliedQuery = React.useRef(textQuery);
     appliedQuery.current = textQuery;
@@ -287,8 +279,11 @@ const ProjectChangesPage = ({ projectId }: { projectId: string }) => {
  * is keyed by the project: nothing of the previous project is kept, and a late answer for it is not shown.
  */
 const ProjectChanges = () => {
-    const { projectId } = useParams<{ projectId: string }>();
+    const { projectId } = useParams<"projectId">();
     const { userUri } = useSelector(commonSel.initialSettingsSelector);
+    if (!projectId) {
+        throw new Error("The project changes route requires a project ID");
+    }
     return (
         <ChangeConversationsProvider key={`${projectId}:${userUri ?? ""}`}>
             <ProjectChangesPage projectId={projectId} />

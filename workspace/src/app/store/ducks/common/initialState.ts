@@ -20,8 +20,6 @@ export function initialCommonState(): ICommonState {
         userMenuDisplay: false,
         notificationMenuDisplay: false,
         locale: i18n.resolvedLanguage ?? "en",
-        currentProjectId: undefined,
-        currentTaskId: undefined,
         authenticated: true,
         searchQuery: "",
         error: {},

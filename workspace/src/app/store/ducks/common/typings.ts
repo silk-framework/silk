@@ -256,12 +256,6 @@ export interface IArtefactModal {
 }
 
 export interface ICommonState {
-    /**
-     * Used in Project details page only and store the current selected project id
-     * Received from router
-     */
-    currentProjectId: string | undefined;
-    currentTaskId: string | undefined;
     locale: string;
     initialSettings: IInitFrontend;
     /** The task plugin overview information. */

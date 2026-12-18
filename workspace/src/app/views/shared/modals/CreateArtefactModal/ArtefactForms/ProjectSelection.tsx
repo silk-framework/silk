@@ -56,8 +56,12 @@ const ProjectSelection: React.FC<ProjectSelectionProps> = ({
                 onClose={onClose}
                 title={t("CreateModal.projectContext.resetModalTitle")}
                 actions={[
-                    <Button text={t("CreateModal.projectContext.changeProjectButton")} onClick={onSubmit} />,
-                    <Button text={t("common.action.cancel")} onClick={onClose} />,
+                    <Button
+                        key="change"
+                        text={t("CreateModal.projectContext.changeProjectButton")}
+                        onClick={onSubmit}
+                    />,
+                    <Button key="cancel" text={t("common.action.cancel")} onClick={onClose} />,
                 ]}
             >
                 <p>{t("CreateModal.projectContext.configResetInfo")}</p>

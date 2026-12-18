@@ -1,16 +1,8 @@
-import {
-    IAppliedFacetState,
-    IAppliedFiltersState,
-    IAppliedSorterState,
-    IFiltersState,
-    ISortersState,
-} from "@ducks/workspace/typings";
+import { IAppliedFacetState, IAppliedFiltersState, IFiltersState, ISortersState } from "@ducks/workspace/typings";
 import { IPaginationState } from "../../../typings";
 
 export function initialPaginationState(props: Partial<IPaginationState> = {}): IPaginationState {
     return {
-        limit: 10,
-        offset: 0,
         current: 1,
         total: 0,
         ...props,
@@ -29,17 +21,9 @@ export function initialFiltersState(props: Partial<IFiltersState> = {}): IFilter
     };
 }
 
-export function initialAppliedSortersState(): IAppliedSorterState {
-    return {
-        sortBy: "",
-        sortOrder: "",
-    };
-}
-
 export function initialSortersState(props: Partial<ISortersState> = {}): ISortersState {
     return {
         list: [],
-        applied: initialAppliedSortersState(),
         ...props,
     };
 }

@@ -189,7 +189,6 @@
         "newTagPostfix": " (new tag)",
         "loading": "Loading summary data.",
         "updateFailed": "Updating meta data has failed",
-        "unsavedMetaDataWarning": "There are unsaved changes that will be lost. Do you still want to proceed?",
         "lastModifiedBy": "Last modified <timestamp>{{timestamp}}</timestamp> by <author>{{author}}</author>.",
         "createdBy": "Created <timestamp>{{timestamp}}</timestamp> by <author>{{author}}</author>.",
         "unknownuser": "unknown user",
@@ -541,6 +540,10 @@
         "documentationLink": {
             "label": "Documentation",
             "tooltip": "Open documentation page in new tab."
+        },
+        "unsavedChanges": {
+            "title": "Unsaved changes",
+            "discardWarning": "There are unsaved changes that will be lost. Do you still want to proceed?"
         }
     },
     "form": {
@@ -1092,22 +1095,12 @@
         "ruleEditor": {
             "errors": {
                 "loadExternalOperators": "Could not load operator list for tab '{{tabName}}'!"
-            },
-            "warnings": {
-                "unsavedChanges": "There are unsaved changes. Do you still want to close the rule editor?"
             }
         },
         "transformRulesEditor": {
             "evaluation": {
                 "noResults": "No evaluation examples to show",
                 "evaluationDifferentContext": "The input source of the transform context is different from the configured input of the transformation. Evaluation results are only shown for the configured input."
-            },
-            "warning": {
-                "modal": {
-                    "title": "Discard unsaved changes?",
-                    "body": "There are still unsaved changes. Do you want to discard them?",
-                    "discard": "Discard changes"
-                }
             },
             "errors": {
                 "partialPathAutoCompletion": {

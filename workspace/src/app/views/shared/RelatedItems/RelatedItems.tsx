@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { RelatedItem } from "./RelatedItem";
 import useErrorHandler from "../../../hooks/useErrorHandler";
 import { requestRelatedItems } from "@ducks/shared/requests";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 
 interface IProps {
     projectId?: string;
@@ -21,8 +22,7 @@ interface IProps {
 
 /** Widget that shows related items of project tasks*/
 export function RelatedItems(props: IProps) {
-    const _projectId = useSelector(commonSel.currentProjectIdSelector);
-    const _taskId = useSelector(commonSel.currentTaskIdSelector);
+    const { projectId: _projectId, taskId: _taskId } = useCurrentProjectTask();
     const { isOpen } = useSelector(commonSel.artefactModalSelector);
     const { registerError } = useErrorHandler();
 

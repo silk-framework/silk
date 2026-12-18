@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { tablePageSize } from "../../../hooks/useStoreGlobalTableSettings";
 import { useDispatch, useSelector } from "react-redux";
 import { workspaceOp, workspaceSel } from "@ducks/workspace";
 import { Button, Icon, Spacing, Notification } from "@eccenca/gui-elements";
@@ -8,7 +9,8 @@ import CloneModal from "../modals/CloneModal";
 import AppliedFacets from "../../pages/Workspace/AppliedFacets";
 import SearchItem from "./SearchItem";
 import EmptyList from "./EmptyList";
-import { commonOp, commonSel } from "@ducks/common";
+import { commonOp } from "@ducks/common";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 import { ItemDeleteModal } from "../modals/ItemDeleteModal";
 import { routerOp } from "@ducks/router";
 import { ISearchResultsServer } from "@ducks/workspace/typings";
@@ -39,12 +41,6 @@ export function SearchList() {
     const pagination = useSelector(workspaceSel.paginationSelector);
     const { globalTableSettings } = React.useContext(GlobalTableContext);
     const workspaceTableSettings = globalTableSettings["workbench"];
-    const adaptedPagination = {
-        ...pagination,
-    };
-    if (workspaceTableSettings.pageSize) {
-        adaptedPagination.limit = workspaceTableSettings.pageSize;
-    }
     const appliedFilters = useSelector(workspaceSel.appliedFiltersSelector);
     const isLoading = useSelector(workspaceSel.isLoadingSelector);
     const appliedFacets = useSelector(workspaceSel.appliedFacetsSelector);
@@ -53,7 +49,7 @@ export function SearchList() {
     const [showCloneModal, setShowCloneModal] = useState(false);
     const [copyToModalOpen, setCopyToModalOpen] = useState<boolean>(false);
     const [showIdentifierOpen, setShowIdentifierOpen] = useState<boolean>(false);
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
     const [t] = useTranslation();
 
     const onDiscardModals = () => {
@@ -104,13 +100,12 @@ export function SearchList() {
             // Deleted project, workspace state may have changed
             dispatch(commonOp.fetchCommonSettingsAsync());
         }
-        dispatch(workspaceOp.fetchListAsync());
+        dispatch(workspaceOp.fetchListAsync({ projectId, table: "workbench", tableSettings: workspaceTableSettings }));
         onDiscardModals();
     };
 
-    const handlePaginationOnChange = (n: number, pageSize: number) => {
-        dispatch(workspaceOp.changePageOp(n));
-        dispatch(workspaceOp.changeLimitOp(pageSize));
+    const handlePaginationOnChange = (page: number) => {
+        dispatch(workspaceOp.changePageOp(page));
     };
 
     const handleCreateArtefact = () => {
@@ -216,7 +211,8 @@ export function SearchList() {
             </DataList>
             <Spacing size="small" />
             <Pagination
-                pagination={adaptedPagination}
+                pagination={pagination}
+                pageSize={tablePageSize("workbench", workspaceTableSettings)}
                 pageSizes={pageSizes}
                 onChangeSelect={handlePaginationOnChange}
             />

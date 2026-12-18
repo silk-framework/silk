@@ -11,14 +11,15 @@ import MessageHandler from "./components/MessageHandler";
 import { MAPPING_RULE_TYPE_OBJECT, MESSAGES } from "./utils/constants";
 import RemoveMappingRuleDialog from "./elements/RemoveMappingRuleDialog";
 import EventEmitter from "./utils/EventEmitter";
-import { withHistoryHOC } from "./utils/withHistoryHOC";
+import { withRouteNavigation } from "./utils/withRouteNavigation";
 import MappingEditorModal from "./MappingEditorModal";
-import { getHistory } from "../../../../store/configureStore";
-import PromptModal from "../../../../views/shared/projectTaskTabView/PromptModal";
+import { DiscardChangesDialog } from "../../../../UnsavedChanges";
 import { requestValueTypes } from "./HierarchicalMapping.requests";
 import { GlobalMappingEditorContext } from "../contexts/GlobalMappingEditorContext";
 
 export const MAPPING_ROOT_RULE_ID = "root";
+
+const hasRuleId = (search) => new URLSearchParams(search).has("ruleId");
 
 class HierarchicalMapping extends React.Component {
     // define property types
@@ -26,7 +27,8 @@ class HierarchicalMapping extends React.Component {
         project: PropTypes.string.isRequired, // Current DI Project
         transformTask: PropTypes.string.isRequired, // Current Transformation
         initialRule: PropTypes.string,
-        history: PropTypes.object,
+        location: PropTypes.object.isRequired,
+        navigate: PropTypes.func.isRequired,
         startFullScreen: PropTypes.bool,
         viewActions: PropTypes.object,
     };
@@ -69,25 +71,27 @@ class HierarchicalMapping extends React.Component {
     }
 
     componentDidUpdate(prevProps, prevState) {
-        const currentSearchQuery = this.props.history.location.search;
         const inTabViewModal = this.props.startFullScreen;
-        // Handle the user clicking on the transform task in the breadcrumb navigation. This should navigate to the root rule.
+        const ruleIdInUrl = hasRuleId(this.props.location.search);
+        // The location prop lags behind a rule click, so only a real removal counts, e.g. a click on the task breadcrumb.
+        const ruleIdRemovedFromUrl = hasRuleId(prevProps.location.search) && !ruleIdInUrl;
+        const noRuleSelected = this.state.currentRuleId === undefined && !ruleIdInUrl;
         if (
+            !inTabViewModal &&
             this.state.currentRuleId !== MAPPING_ROOT_RULE_ID &&
-            !currentSearchQuery.includes("ruleId=") &&
-            !inTabViewModal
+            (ruleIdRemovedFromUrl || noRuleSelected)
         ) {
             this.setState({
                 currentRuleId: MAPPING_ROOT_RULE_ID,
             });
         }
         if (prevState.currentRuleId !== this.state.currentRuleId && !_.isEmpty(this.state.currentRuleId)) {
-            const history = getHistory();
             const ruleId = this.state.currentRuleId;
             if (!inTabViewModal) {
-                history.replace({
-                    search: ruleId !== MAPPING_ROOT_RULE_ID ? `?${new URLSearchParams({ ruleId })}` : "",
-                });
+                this.props.navigate(
+                    { search: ruleId !== MAPPING_ROOT_RULE_ID ? `?${new URLSearchParams({ ruleId })}` : "" },
+                    { replace: true },
+                );
             }
         }
         if (prevProps.task !== this.props.task) {
@@ -227,7 +231,6 @@ class HierarchicalMapping extends React.Component {
             currentRuleId: this.state.askForDiscard,
         });
         this.toggleAskForDiscard(false);
-        this.props.viewActions.savedChanges && this.props.viewActions.savedChanges(false);
         EventEmitter.emit(MESSAGES.RULE_VIEW.DISCARD_ALL);
     };
 
@@ -276,7 +279,6 @@ class HierarchicalMapping extends React.Component {
                             transformTaskId={this.props.transformTask}
                             containerRuleId={this.state.containerRuleId ?? MAPPING_ROOT_RULE_ID}
                             ruleDefinition={this.state.mappingEditorRuleDefinition}
-                            viewActions={this.props.viewActions}
                             isOpen={showMappingEditor}
                             onClose={() => {
                                 this.setState({
@@ -295,7 +297,7 @@ class HierarchicalMapping extends React.Component {
                             label={elementToDelete.label}
                         />
                     )}
-                    <PromptModal
+                    <DiscardChangesDialog
                         onClose={() => this.toggleAskForDiscard(false)}
                         proceed={this.handleDiscardChanges}
                         isOpen={askForDiscard}
@@ -327,4 +329,4 @@ class HierarchicalMapping extends React.Component {
     }
 }
 
-export default withHistoryHOC(HierarchicalMapping);
+export default withRouteNavigation(HierarchicalMapping);

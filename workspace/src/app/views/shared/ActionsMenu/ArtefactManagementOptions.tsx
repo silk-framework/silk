@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { useHistory, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { routerOp } from "@ducks/router";
 import { IItemLink } from "@ducks/shared/typings";
@@ -42,8 +42,7 @@ export function ArtefactManagementOptions({
     forbiddenCallback = () => {},
 }: IProps) {
     const dispatch = useDispatch<AppDispatch>();
-    const location = useLocation<any>();
-    const history = useHistory();
+    const location = useLocation();
     const [t] = useTranslation();
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
     const [cloneModalOpen, setCloneModalOpen] = useState(false);
@@ -104,7 +103,7 @@ export function ArtefactManagementOptions({
         } else {
             // Deleted project, workspace state may have changed
             dispatch(commonOp.fetchCommonSettingsAsync());
-            afterPage = SERVE_PATH + "?itemType=project&page=1&limit=10";
+            afterPage = SERVE_PATH + "?itemType=project";
         }
         dispatch(routerOp.goToPage(afterPage));
     };
@@ -143,7 +142,7 @@ export function ArtefactManagementOptions({
         setErasingDataset(true);
         try {
             await clearDataset(projectId, taskId as string);
-            history.go(0);
+            window.location.reload();
             setShowClearDatasetPrompt(false);
         } catch (err) {
             notifications.current.push(
@@ -211,7 +210,7 @@ export function ArtefactManagementOptions({
         ];
 
         if (itemType === DATA_TYPES.PROJECT) {
-            const projectPath = `projects/${projectId}/activities?page=1&limit=25&sortBy=recentlyUpdated&sortOrder=ASC`;
+            const projectPath = `projects/${projectId}/activities`;
             fullMenu.push({
                 icon: "application-activities",
                 text: t("widget.ActivityInfoWidget.title", "Activities"),

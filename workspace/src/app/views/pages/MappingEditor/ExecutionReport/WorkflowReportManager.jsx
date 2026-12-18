@@ -2,7 +2,6 @@ import // FIXME: should be transcoded to a tsx file
 
 React from "react";
 import PropTypes from "prop-types";
-import { URI } from "ecc-utils";
 import { withTranslation } from "react-i18next";
 import {
     IconButton,
@@ -14,7 +13,6 @@ import {
     FlexibleLayoutItem,
     FieldItem,
 } from "@eccenca/gui-elements";
-import { withHistoryHOC } from "../HierarchicalMapping/utils/withHistoryHOC";
 import silkStore from "../api/silkStore";
 import WorkflowExecutionReport from "./WorkflowExecutionReport";
 import { CONTEXT_PATH } from "../../../../constants/path";
@@ -152,25 +150,10 @@ class WorkflowReportManager extends React.Component {
                     executionReport: report.value,
                     executionMetaData: report.metaData,
                 });
-                this.updateUrl();
             })
             .catch((error) => {
                 console.log("Loading execution report failed! " + error); // FIXME: Handle error and give user feedback. Currently this is done via the activity status widget
             });
-    }
-
-    // Updates the window URL based on the selected report
-    updateUrl() {
-        const href = window.location.href;
-        try {
-            const uriTemplate = new URI(href);
-            const segments = uriTemplate.segment();
-            const reportIdx = segments.findIndex((segment) => segment === "report");
-            uriTemplate.segment(reportIdx + 3, this.state.selectedReport);
-            this.props.history.pushState(null, "", uriTemplate.toString());
-        } catch (e) {
-            console.debug(`ReportManager: ${href} is not an URI, cannot update the window state`);
-        }
     }
 }
 
@@ -188,4 +171,4 @@ WorkflowReportManager.defaultProps = {
     diStore: silkStore,
 };
 
-export default withTranslation()(withHistoryHOC(WorkflowReportManager));
+export default withTranslation()(WorkflowReportManager);

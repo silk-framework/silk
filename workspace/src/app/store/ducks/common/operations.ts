@@ -1,4 +1,5 @@
 import { commonSlice } from "@ducks/common/commonSlice";
+import type { Dispatch } from "@reduxjs/toolkit";
 import { batch } from "react-redux";
 import asModifier from "../../../utils/asModifier";
 import {
@@ -37,7 +38,6 @@ const {
     setError,
     fetchAvailableDTypes,
     updateAvailableDTypes,
-    setProjectId,
     setInitialSettings,
     setTaskPluginOverviews,
     setSelectedArtefactDType,
@@ -49,7 +49,6 @@ const {
     fetchArtefactsList,
     setArtefactsList,
     setArtefactLoading,
-    setTaskId,
     setModalError,
     setModalInfo,
     setExportTypes,
@@ -60,6 +59,7 @@ const {
 
 let artefactModalLoadingRequests = 0;
 let artefactListRequestId = 0;
+const latestDataTypeRequest = new WeakMap<Dispatch, symbol>();
 
 const beginArtefactModalLoading = (dispatch) => {
     artefactModalLoadingRequests += 1;
@@ -112,8 +112,12 @@ const fetchExportTypesAsync = () => {
 /**
  * Fetch types modifier
  */
-const fetchAvailableDTypesAsync = (id?: string) => {
-    return async (dispatch) => {
+const fetchAvailableDTypesAsync = (id?: string, signal?: AbortSignal) => {
+    return async (dispatch: Dispatch) => {
+        if (signal?.aborted) return;
+        const request = Symbol();
+        latestDataTypeRequest.set(dispatch, request);
+        const isCurrent = () => latestDataTypeRequest.get(dispatch) === request && !signal?.aborted;
         batch(() => {
             dispatch(setError({}));
             dispatch(fetchAvailableDTypes());
@@ -121,6 +125,7 @@ const fetchAvailableDTypesAsync = (id?: string) => {
 
         try {
             const data = await requestSearchConfig(id);
+            if (!isCurrent()) return;
             const validModifier = asModifier(data.label, "itemType", data.values);
 
             batch(() => {
@@ -132,7 +137,7 @@ const fetchAvailableDTypesAsync = (id?: string) => {
                 );
             });
         } catch (error) {
-            dispatch(setError(error));
+            if (isCurrent()) dispatch(setError(error));
         }
     };
 };
@@ -507,8 +512,6 @@ const commonOps = {
     selectArtefact,
     updateProjectTask,
     createNewTask,
-    setProjectId,
-    setTaskId,
     setSelectedArtefactDType,
     setModalError,
     setModalInfo,
