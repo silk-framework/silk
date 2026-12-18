@@ -79,7 +79,7 @@ export const RuleParameterInput = ({
         defaultValue: defaultValue,
         onChange,
         intent: hasValidationError ? Intent.DANGER : undefined,
-        readOnly: ruleEditorContext.readOnlyMode || modelContext.readOnly,
+        readOnly: ruleEditorContext.readOnlyMode || modelContext.isReadOnly(),
     };
 
     const handleFileSearch = async (input: string) => {

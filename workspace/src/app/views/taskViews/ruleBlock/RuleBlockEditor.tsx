@@ -9,7 +9,6 @@ import {
     Notification,
     Spacing,
     StickyNote,
-    ToolbarSection,
     Card,
     CardContent,
     Divider,
@@ -40,7 +39,7 @@ import {
 } from "../../shared/RuleEditor/RuleEditor.typings";
 import type { PreparedClipboardPaste, RuleClipboardTask } from "../../shared/RuleEditor/model/RuleEditorModel.typings";
 import { CodeAutocompleteFieldPartialAutoCompleteResult } from "@eccenca/gui-elements/src/components/AutoSuggestion/AutoSuggestion";
-import { XYPosition } from "react-flow-renderer/dist/types";
+import { XYPosition } from "@xyflow/react";
 import ruleUtils from "../shared/rules/rule.utils";
 import { FetchError } from "../../../services/fetch/responseInterceptor";
 import useErrorHandler from "../../../hooks/useErrorHandler";
@@ -598,7 +597,6 @@ export const RuleBlockEditor = ({ projectId, ruleBlockTaskId, viewActions, insta
                             inputPortDialogState.dropPosition,
                             { portId: createdPort.id },
                             ruleBlockEditorUtils.inputPortNodeMetaData(createdPort),
-                            true,
                         );
                     }
                 } else {

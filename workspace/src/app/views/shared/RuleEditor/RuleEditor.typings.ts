@@ -5,8 +5,7 @@ import { RelatedPlugin } from "@ducks/common/typings";
 import { IPreConfiguredRuleOperator } from "./view/sidebar/RuleEditorOperatorSidebar.typings";
 import { RuleEditorNodeParameterValue } from "./model/RuleEditorModel.typings";
 import { DistanceMeasureRange, IPropertyAutocomplete } from "@ducks/common/typings";
-import { RuleNodeContentProps } from "./view/ruleNode/NodeContent";
-import { XYPosition } from "react-flow-renderer/dist/types";
+import { XYPosition } from "@xyflow/react";
 
 export type PathInputOperator = "PathInputOperator";
 export type InputPortOperator = "InputPortOperator";
@@ -217,17 +216,17 @@ export interface RuleOperatorNodeParameters {
 }
 
 /** Rule editor node with required business data. For convenience. */
-export interface NodeContentPropsWithBusinessData<T> extends Omit<NodeContentProps<T>, "label" | "businessData"> {
+export type NodeContentPropsWithBusinessData<T> = Omit<NodeContentProps<T>, "label" | "businessData"> & {
     label: string; // NodeContent now also allows JSX.Element, lead to TS error in DI because this interface was used directly
     businessData: T & { stickyNote?: string | undefined };
-}
+};
 
 /** Business data for rule editor nodes. */
 export interface IRuleNodeData {
     // If this is a node with dynamic port configuration
     dynamicPorts?: boolean;
     // The original rule operator node this node was created with.
-    originalRuleOperatorNode: IRuleOperatorNode;
+    originalRuleOperatorNode?: IRuleOperatorNode;
     // Monotonic update version to force content updates
     updateSwitch?: number;
 }

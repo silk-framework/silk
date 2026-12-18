@@ -5,8 +5,7 @@ import { commonSel } from "@ducks/common";
 import { IPluginOverview } from "@ducks/common/typings";
 import { convertTaskTypeToItemType, TaskType } from "@ducks/shared/typings";
 
-const sizes = ["large", "small"] as const;
-type Sizes = (typeof sizes)[number];
+type Sizes = "large" | "small";
 
 interface IProps {
     itemType?: string;
