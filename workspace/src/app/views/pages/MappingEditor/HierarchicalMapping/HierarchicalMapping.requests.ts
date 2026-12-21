@@ -13,3 +13,7 @@ export const requestValueTypes = async (): Promise<FetchResponse<IAutocompleteDe
         },
     });
 };
+
+/** Requests the rule tree of a transform task. */
+export const requestRuleHierarchy = async (projectId: string, transformTaskId: string): Promise<FetchResponse<any>> =>
+    fetch({ url: legacyTransformEndpoint(`tasks/${projectId}/${transformTaskId}/rules`) });

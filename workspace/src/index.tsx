@@ -16,6 +16,8 @@ import { routerNavigation } from "./app/store/ducks/router/navigation";
 
 // Register the message-bus handlers used by the mapping editor.
 import "./app/views/pages/MappingEditor/SilkStore/silkStore";
+// Temporary: records uncaught errors from the start for the mapping tree diagnostics.
+import "./app/views/pages/MappingEditor/HierarchicalMapping/utils/mappingTreeDiagnostics";
 import "./language";
 
 Object.freeze(Object.prototype);

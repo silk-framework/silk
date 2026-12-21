@@ -19,7 +19,9 @@ import {
 import RuleTypes from "../elements/RuleTypes";
 import RuleTitle from "../elements/RuleTitle";
 import { MAPPING_RULE_TYPE_ROOT } from "../utils/constants";
-import { getApiDetails, getHierarchyAsync, getRuleAsync } from "../store";
+import { getApiDetails, getRuleAsync } from "../store";
+import { requestRuleHierarchy } from "../HierarchicalMapping.requests";
+import { recordMappingTreeStep } from "../utils/mappingTreeDiagnostics";
 import EventEmitter from "../utils/EventEmitter";
 import { MAPPING_RULE_TYPE_OBJECT, MESSAGES } from "../utils/constants";
 
@@ -27,7 +29,15 @@ import { MAPPING_RULE_TYPE_OBJECT, MESSAGES } from "../utils/constants";
  * Navigation tree of all mappings
  * @param props
  */
+let lastTreeId = 0;
+let lastTreeRequestId = 0;
+
 class MappingsTree extends React.Component {
+    treeId = ++lastTreeId;
+
+    /** Temporary diagnostics, see mappingTreeDiagnostics.ts. */
+    record = (step, detail) => recordMappingTreeStep(`tree ${this.treeId}: ${step}`, detail);
+
     state = {
         navigationLoading: false,
         navigationExpanded: {},
@@ -35,6 +45,7 @@ class MappingsTree extends React.Component {
     };
 
     componentDidMount() {
+        this.record("mounted", window.location.pathname + window.location.search);
         this.updateNavigationTree();
         if (this.props.trackRuleInUrl) {
             // Ignore rule ID parameter in URL
@@ -55,6 +66,7 @@ class MappingsTree extends React.Component {
     }
 
     componentWillUnmount() {
+        this.record("unmounted");
         if (this.props.ruleTree == null) {
             EventEmitter.off(MESSAGES.RELOAD, this.updateNavigationTree);
         }
@@ -68,8 +80,10 @@ class MappingsTree extends React.Component {
         this.setState({
             navigationLoading: true,
         });
+        this.record("rule lookup sent", searchId);
         getRuleAsync(searchId, true).subscribe(
             ({ rule }) => {
+                this.record("rule lookup replied", rule.id);
                 const navigationExpanded = {
                     ...rule.breadcrumbs.reduce((exp, breadcrumb) => {
                         exp[breadcrumb.id] = true;
@@ -80,7 +94,8 @@ class MappingsTree extends React.Component {
                 this.props.handleRuleNavigation({ newRuleId: searchId, containerRuleId: rule.id });
                 this.setState({ navigationExpanded });
             },
-            () => {
+            (error) => {
+                this.record("rule lookup failed", String(error?.stack ?? error));
                 this.setState({ navigationLoading: false });
             },
         );
@@ -99,30 +114,31 @@ class MappingsTree extends React.Component {
         }
     };
 
-    loadNavigationTree = (args = {}) => {
+    loadNavigationTree = async (args = {}) => {
         const { navigationExpanded } = this.state;
+        const { project, transformTask } = getApiDetails();
+        const requestId = ++lastTreeRequestId;
         this.setState({
             navigationLoading: true,
         });
-        getHierarchyAsync().subscribe(
-            ({ hierarchy }) => {
-                this.setState({
-                    navigationLoading: false,
-                    data: hierarchy,
-                    navigationExpanded: this.updateExpandedRules(hierarchy, navigationExpanded),
-                });
-            },
-            () => {
-                this.setState({
-                    navigationLoading: false,
-                });
-            },
-            () => {
-                if (args.onFinish) {
-                    args.onFinish();
-                }
-            },
-        );
+        this.record(`request ${requestId} sent`, `${project}/${transformTask}`);
+        try {
+            const { data: hierarchy } = await requestRuleHierarchy(project, transformTask);
+            this.record(`request ${requestId} replied`, `root rule ${hierarchy?.id}`);
+            this.setState({
+                navigationLoading: false,
+                data: hierarchy,
+                navigationExpanded: this.updateExpandedRules(hierarchy, navigationExpanded),
+            });
+            if (args.onFinish) {
+                args.onFinish();
+            }
+        } catch (error) {
+            this.record(`request ${requestId} failed`, String(error?.stack ?? error));
+            this.setState({
+                navigationLoading: false,
+            });
+        }
     };
 
     // collapse / expand navigation children
