@@ -4,8 +4,9 @@ object WorkflowApiDoc {
 
   // Shared between the synchronous and the asynchronous variant, which only differ in how the output type is chosen and what is returned.
   private final val variableWorkflowCompatibility =
-    """Compatible with all workflows that contain at most one replaceable (variable) input dataset and at most one replaceable output dataset.
-Both are optional and each of them may be used several times in the same workflow."""
+    """Compatible with all workflows that contain at most one replaceable (variable) output dataset and any number of replaceable input datasets.
+Workflows with several replaceable input datasets require a multipart/form-data request with one dataset part per replaceable input dataset, see 'Multiple input files'.
+Each replaceable dataset is optional and may be used several times in the same workflow."""
 
   private final val variableWorkflowInputSection =
     """**Input entity:** If the workflow has a replaceable input dataset, a single entity is built from the provided request parameters and injected into it.
@@ -13,12 +14,22 @@ There must be at least one form or query parameter specified in the request. The
 are never part of the input entity. If empty entities as input must be supported, a POST request with an empty JSON or XML object/element should be used.
 For the text formats JSON, XML and CSV, the POST body can instead contain arbitrary content of the corresponding dataset type, e.g. several entities; the content type must be set accordingly.
 Binary formats (e.g. Excel, binary files) and the formats of other file-based dataset plugins must be uploaded as a file via multipart/form-data, see the request body.
-If the workflow has no replaceable input dataset, the input content is ignored; execution variables and the content type check still apply."""
+If the workflow has no replaceable input dataset, the input content is ignored; execution variables and the content type check still apply.
+
+**Multiple input files:** A multipart/form-data request can upload one file per replaceable input dataset. Part names have the form '<kind>:<name>':
+'dataset:<datasetId>' is the file part with the input of the replaceable input dataset '<datasetId>', and the optional part 'workflow:config' (text or file) contains the request configuration as JSON. A text part is always read as UTF-8, a file part in the charset of its content type (UTF-8 by default). A 'workflow:config' file part must not be larger than 1 MB.
+Each replaceable input dataset needs exactly one dataset part; the dataset type is taken from the 'type' in the request configuration or else from the content type of the part.
+In such a request, no other parts are accepted. A multipart request without dataset parts is only accepted for a workflow with at most one replaceable input dataset, which is fed by the first uploaded file.
+The request configuration has the form
+{"dataSources": {"<datasetId>": {"type": "<pluginId>", "parameters": {"<parameter>": "<value>"}, "autoConfig": true}}, "dataSink": {"type": "<pluginId>", "parameters": {"<parameter>": "<value>"}}, "executionVariables": {"<name>": "<value>"}},
+where all fields are optional. 'autoConfig' auto-configures an input dataset based on its uploaded file; detected parameter values take precedence over the given parameters.
+The 'type' of the data sink takes precedence over the ACCEPT header. The request configuration cannot be combined with 'config-*' query parameters, and its data sink type not with the 'output:type' query parameter."""
 
   private final val variableWorkflowConfigSection =
     """**Dataset configuration:** Query parameters with the prefixes 'config-dataSourceConfig-' and 'config-dataSinkConfig-' override parameters of the
 replaceable input and output dataset, e.g. 'config-dataSourceConfig-separator=;' sets the separator of a CSV input.
-'config-general-autoConfig=true' enables auto-configuration of the source dataset, e.g. to detect a non-comma separator of a CSV input."""
+'config-dataSourceConfig-*' parameters are only accepted for a single replaceable input dataset; for several input datasets, use the request configuration part 'workflow:config' instead.
+'config-general-autoConfig=true' enables auto-configuration of all replaceable input datasets, e.g. to detect a non-comma separator of a CSV input."""
 
   private final val variableWorkflowExecutionVariablesSection =
     """**Execution variables:** Execution variables can be provided as query parameters with the reserved prefix 'variable-', e.g. 'variable-myVar=some value',
@@ -65,13 +76,19 @@ The result endpoint serves the file content of that dataset.
 
 """ + variableWorkflowConfigSection + "\n\n" + variableWorkflowExecutionVariablesSection + "\n\n" + variableWorkflowAsyncRetentionNote
 
+  final val variableWorkflowMultipartDescription =
+    "Upload one file part named 'dataset:<datasetId>' per replaceable input dataset and optionally the request configuration as part 'workflow:config', see 'Multiple input files'. " +
+      "The content type of a dataset part determines the input format, e.g. text/csv, application/octet-stream for a binary file dataset or application/x-plugin-<PLUGIN_ID> for another file-based dataset plugin. " +
+      "For workflows with at most one replaceable input dataset, a single file part with any other name can be uploaded instead."
+
   final val variableWorkflowRequestBodyDescription =
     """The contents of the replaceable input dataset.
 For JSON payloads, the top-level key 'executionVariables' is reserved for execution-variable overrides: it must be a flat name/value string map and never becomes part of the input entity."""
 
   final val outputTypeParameterDescription =
     "The id of the file-based dataset plugin that writes the output of the replaceable output dataset, e.g. 'json', 'xml', 'csv', 'file' (N-Triples), 'excel' or 'binaryFile'. " +
-      "Takes precedence over the ACCEPT header, which is used if this parameter is missing. Ignored if the workflow has no replaceable output dataset."
+      "Takes precedence over the ACCEPT header, which is used if this parameter is missing. Ignored if the workflow has no replaceable output dataset. " +
+      "Cannot be combined with a data sink type in the request configuration 'workflow:config'."
 
   final val variableWorkflowResultGetDescription =
     """For a GET request the parameter and values are provided via the query string of the URL.

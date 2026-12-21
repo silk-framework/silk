@@ -1,5 +1,6 @@
 package controllers.workflowApi.variableWorkflow
 
+import controllers.workflowApi.variableWorkflow.VariableWorkflowMultipartParts.{CONFIG_PART_NAME, DATASET_PART_PREFIX}
 import org.silkframework.config.Task
 import org.silkframework.dataset.DatasetSpec.GenericDatasetSpec
 import org.silkframework.plugins.dataset.BinaryFileDataset
@@ -13,14 +14,17 @@ import org.silkframework.util.FileUtils
 import org.silkframework.workbench.utils.{NotAcceptableException, UnsupportedMediaTypeException}
 import org.silkframework.workbench.workflow.OptionalPrimaryResourceManagerParameter
 import org.silkframework.workspace.Project
-import org.silkframework.workspace.activity.workflow.{Workflow, WorkflowExecutorFactory}
+import org.silkframework.workspace.activity.workflow.{AllReplaceableDatasets, Workflow, WorkflowExecutorFactory}
 import play.api.http.MediaRange
+import play.api.libs.Files.TemporaryFile
 import play.api.libs.json._
+import play.api.mvc.MultipartFormData.FilePart
 import play.api.mvc._
 
 import java.nio.file.{Files, Path, Paths}
-import scala.collection.mutable
+import java.util.Locale
 import scala.io.{Codec, Source}
+import scala.util.Try
 import scala.util.control.NonFatal
 
 /**
@@ -29,6 +33,7 @@ import scala.util.control.NonFatal
 object VariableWorkflowRequestUtils {
   final val INPUT_FILE_RESOURCE_NAME = "variable_workflow_json_input"
   final val OUTPUT_FILE_RESOURCE_NAME = "variable_workflow_output_file"
+  private final val MAX_FILE_EXTENSION_LENGTH = 10
 
   final val QUERY_PARAM_OUTPUT_TYPE = "output:type"
 
@@ -88,30 +93,34 @@ object VariableWorkflowRequestUtils {
       customMimeTypeRegex.findFirstMatchIn(mimeType).map(_.group(1)).exists(binaryDatasetPluginIds.contains)
   }
 
-  /** Returns the output dataset config for the variable workflow based on the ACCEPT header.
-    * The second return value is the MIME type that should be returned in the response.
+  /** The dataset type that writes the output, its fixed parameters and the MIME type of the response. */
+  private case class SinkFormat(datasetType: String, fixedParameters: Map[String, String], mimeType: String)
+
+  /** Returns the output format of a request.
+    * The output type is taken from the request configuration, the 'output:type' query parameter or the ACCEPT header, in this order.
     *
-    * @param datasetId The ID of the replaceable dataset in the workflow.
+    * @param configuredType The output type of the request configuration.
     * */
-  private def replaceableDataSinkConfig(datasetId: String,
-                                        fileBasedPluginIds: Seq[String])
-                                       (implicit request: Request[_], project: Project, userContext: UserContext): VariableDataSinkConfig = {
-    val (datasetType: String, datasetParameters: Map[String, String], mimeType) = request.getQueryString(QUERY_PARAM_OUTPUT_TYPE) match {
-      case Some(pluginId) =>
-        // The query parameter takes precedence over the ACCEPT header
+  private def requestedSinkFormat(fileBasedPluginIds: Seq[String],
+                                  configuredType: Option[String])
+                                 (implicit request: Request[_]): SinkFormat = {
+    val requestedType = configuredType.map(_ -> s"the request configuration '$CONFIG_PART_NAME'")
+      .orElse(request.getQueryString(QUERY_PARAM_OUTPUT_TYPE).map(_ -> s"query parameter '$QUERY_PARAM_OUTPUT_TYPE'"))
+    requestedType match {
+      case Some((pluginId, origin)) =>
         if (!fileBasedPluginIds.contains(pluginId)) {
-          throw BadUserInputException(s"Unsupported output type '$pluginId' in query parameter '$QUERY_PARAM_OUTPUT_TYPE'. " +
+          throw BadUserInputException(s"Unsupported output type '$pluginId' in $origin. " +
             "Must be the id of a file-based dataset plugin, e.g. json, xml, csv, file, excel or binaryFile.")
         }
-        pluginIdToSinkConfig(pluginId)
+        pluginIdToSinkFormat(pluginId)
       case None =>
         pluginIdFromAcceptedTypes(request.acceptedTypes, fileBasedPluginIds) match {
           case Some(pluginId) =>
-            pluginIdToSinkConfig(pluginId)
+            pluginIdToSinkFormat(pluginId)
           case None =>
             acceptedMimeType.find(mimeType => request.accepts(mimeType)) match {
               case Some(mimeType) =>
-                acceptedMimeTypeToSinkConfig(mimeType)
+                acceptedMimeTypeToSinkFormat(mimeType)
               case None =>
                 throw NotAcceptableException("Cannot produce response in any of the requested mime types." +
                   s"Need to set the output type either in the query parameter '$QUERY_PARAM_OUTPUT_TYPE' or by setting the accept header. " +
@@ -119,8 +128,19 @@ object VariableWorkflowRequestUtils {
             }
         }
     }
-    val sinkConfig = datasetConfigJson(datasetId, datasetType, datasetParameters ++ datasetParametersFromQuery(QUERY_DATA_SINK_CONFIG_PREFIX), outputFileName(datasetId, datasetType))
-    VariableDataSinkConfig(sinkConfig, mimeType)
+  }
+
+  /** Returns the config of the replaceable output dataset.
+    *
+    * @param datasetId  The ID of the replaceable output dataset in the workflow.
+    * @param parameters Overrides of the dataset parameters.
+    */
+  private def replaceableDataSinkConfig(datasetId: String,
+                                        format: SinkFormat,
+                                        parameters: Map[String, String])
+                                       (implicit project: Project, userContext: UserContext): VariableDataSinkConfig = {
+    val fileName = outputFileName(datasetId, format.datasetType)
+    VariableDataSinkConfig(datasetConfigJson(datasetId, format.datasetType, format.fixedParameters ++ parameters, fileName), format.mimeType, fileName)
   }
 
   /** The file name of the replaceable output dataset. A ZIP file is recognized by its name,
@@ -132,27 +152,27 @@ object VariableWorkflowRequestUtils {
     if (isZip) OUTPUT_FILE_RESOURCE_NAME + ".zip" else OUTPUT_FILE_RESOURCE_NAME
   }
 
-  /** Sink dataset type, fixed parameters and response mime type for a file-based dataset plugin id. */
-  private def pluginIdToSinkConfig(pluginId: String): (String, Map[String, String], String) = {
+  /** The output format for a file-based dataset plugin id. */
+  private def pluginIdToSinkFormat(pluginId: String): SinkFormat = {
     pluginId match {
-      case "file" => ("file", Map("format" -> "N-Triples"), ntriplesMimeType)
-      case "xml" => ("xml", Map.empty, xmlMimeType)
-      case "json" => ("json", Map.empty, jsonMimeType)
-      case "csv" => ("csv", Map.empty, csvMimeType)
-      case "excel" => ("excel", Map.empty, xlsxMimeType)
-      case BinaryFileDataset.id => (BinaryFileDataset.id, Map.empty, BinaryFileDataset.mimeType)
-      case pluginId => (pluginId, Map.empty, s"application/x-plugin-$pluginId")
+      case "file" => SinkFormat("file", Map("format" -> "N-Triples"), ntriplesMimeType)
+      case "xml" => SinkFormat("xml", Map.empty, xmlMimeType)
+      case "json" => SinkFormat("json", Map.empty, jsonMimeType)
+      case "csv" => SinkFormat("csv", Map.empty, csvMimeType)
+      case "excel" => SinkFormat("excel", Map.empty, xlsxMimeType)
+      case BinaryFileDataset.id => SinkFormat(BinaryFileDataset.id, Map.empty, BinaryFileDataset.mimeType)
+      case pluginId => SinkFormat(pluginId, Map.empty, s"application/x-plugin-$pluginId")
     }
   }
 
-  private def acceptedMimeTypeToSinkConfig(mimeType: String): (String, Map[String, String], String) = {
+  private def acceptedMimeTypeToSinkFormat(mimeType: String): SinkFormat = {
     mimeType match {
-      case "application/json" => ("json", Map.empty, mimeType)
-      case "application/xml" => ("xml", Map.empty, mimeType)
-      case "application/n-triples" => ("file", Map("format" -> "N-Triples"), mimeType)
-      case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => ("excel", Map.empty, mimeType)
-      case "text/comma-separated-values" | "text/csv" => ("csv", Map.empty, mimeType)
-      case BinaryFileDataset.mimeType => (BinaryFileDataset.id, Map.empty, mimeType)
+      case "application/json" => SinkFormat("json", Map.empty, mimeType)
+      case "application/xml" => SinkFormat("xml", Map.empty, mimeType)
+      case "application/n-triples" => SinkFormat("file", Map("format" -> "N-Triples"), mimeType)
+      case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => SinkFormat("excel", Map.empty, mimeType)
+      case "text/comma-separated-values" | "text/csv" => SinkFormat("csv", Map.empty, mimeType)
+      case BinaryFileDataset.mimeType => SinkFormat(BinaryFileDataset.id, Map.empty, mimeType)
     }
   }
 
@@ -169,7 +189,7 @@ object VariableWorkflowRequestUtils {
     pluginId
   }
 
-  case class VariableDataSinkConfig(configJson: JsValue, mimeType: String)
+  case class VariableDataSinkConfig(configJson: JsValue, mimeType: String, fileName: String)
 
   /** Creates the JSON representation of a dataset config. */
   private def datasetConfigJson(datasetId: String,
@@ -213,15 +233,6 @@ object VariableWorkflowRequestUtils {
   }
 
   private def customMimeTypeRegex = "application/x-plugin-(.*)".r
-
-  private def replaceableDataSourceConfig(datasetId: String,
-                                          mediaType: Option[String],
-                                          fileBasedPluginIds: Seq[String])
-                                         (implicit request: Request[AnyContent], userContext: UserContext, project: Project): JsValue = {
-    val multiPartFileContentType = request.body.asMultipartFormData.toSeq.flatMap(_.files.flatMap(_.contentType)).headOption
-    val datasetType = sourceDatasetTypeForMediaType(multiPartFileContentType.orElse(mediaType), fileBasedPluginIds)
-    datasetConfigJson(datasetId, datasetType, datasetParametersFromQuery(), INPUT_FILE_RESOURCE_NAME)
-  }
 
   /** Maps the payload media type of a replaceable data source to the dataset plugin id that will read it.
     * `None` and form-url-encoded map to "json" (the HTTP endpoint converts form parameters into a JSON object).
@@ -287,37 +298,39 @@ object VariableWorkflowRequestUtils {
                                            variableDataSinkConfig: Option[String],
                                            executionVariables: TemplateVariables = TemplateVariables.empty)
 
-  private def variableWorkflowFileResourceManager(implicit request: Request[AnyContent]): FileMapResourceManager = {
-    val baseDir = Files.createTempDirectory(tempFileBaseDir, "variableWorkflowResourceManager")
-    val fileMap = mutable.HashMap[String, Path]()
-    for(multipart <- request.body.asMultipartFormData.toSeq;
-      (file, idx) <- multipart.files.zipWithIndex) {
-      // only get the last part of the filename
-      // otherwise someone can send a path like ../../home/foo/bar.txt to write to other files on the system
-      val filename = Paths.get(file.filename).getFileName
-      // FIXME: put content-type when more than 1 uploaded file will be used
-//      val contentType = file.contentType
-      val managerFile = Paths.get(baseDir.toString, filename.toString)
-      file.ref.moveTo(managerFile, replace = true)
-      if(idx == 0) {
-        fileMap.put(INPUT_FILE_RESOURCE_NAME, managerFile)
-      }
-      fileMap.put(filename.toString, managerFile)
-    }
-    FileMapResourceManager(baseDir, fileMap.toMap, removeFilesOnGc = true)
-  }
+  /** A replaceable input dataset and the resource it reads.
+    *
+    * @param autoConfig Auto-configure the dataset based on the resource it reads.
+    */
+  private case class ReplaceableInputConfig(datasetId: String,
+                                            datasetType: String,
+                                            parameters: Map[String, String],
+                                            resourceName: String,
+                                            autoConfig: Boolean)
 
-  /** Returns the variable workflow config with the query parameter values as input entity.
-    * The data source is always a JSON data source.
-    * The data sink is chosen with regards to the ACCEPT header.
+  /** An uploaded file, stored as `fileName` in the request's resource directory and registered under `resourceNames`. */
+  private[variableWorkflow] case class UploadedInputFile(file: TemporaryFile, fileName: String, resourceNames: Seq[String])
+
+  /** The replaceable inputs of a request with their inline resource contents and uploaded files. */
+  private case class VariableWorkflowInputs(sources: Seq[ReplaceableInputConfig] = Seq.empty,
+                                            inlineResources: Map[String, JsValue] = Map.empty,
+                                            uploadedFiles: Seq[UploadedInputFile] = Seq.empty)
+
+  /** Returns the variable workflow config for a request.
+    *
+    * The inputs are taken from the request, depending on its form:
+    *  - multipart/form-data with 'dataset:<datasetId>' file parts: one uploaded file per replaceable input dataset.
+    *  - multipart/form-data without dataset parts: the first uploaded file feeds the single replaceable input dataset.
+    *  - any other request: the request body or the query parameters feed the single replaceable input dataset.
+    * The data sink type is taken from the request configuration, the 'output:type' query parameter or the ACCEPT header.
     **/
   def requestToWorkflowConfig(workflowTask: Task[Workflow],
                               fileBasedPluginIds: Seq[String])
                              (implicit request: Request[AnyContent], userContext: UserContext, project: Project): VariableWorkflowRequestConfig  = {
     val replaceableDatasets = workflowTask.data.allReplaceableDatasets(project)
-    if (replaceableDatasets.sinks.size > 1 || replaceableDatasets.dataSources.size > 1) {
-      throw BadUserInputException(s"Workflow task '${workflowTask.label()}' must contain at most one replaceable input " +
-        s"and one replaceable output dataset. Instead it has ${replaceableDatasets.dataSources.size} replaceable inputs and ${replaceableDatasets.sinks.size} replaceable outputs.")
+    if (replaceableDatasets.sinks.size > 1) {
+      throw BadUserInputException(s"Workflow task '${workflowTask.label()}' must contain at most one replaceable output dataset. " +
+        s"Instead it has ${replaceableDatasets.sinks.size} replaceable outputs.")
     }
     val mediaType = request.contentType map { mediaType =>
       if(customMimeTypeRegex.findFirstIn(mediaType).isEmpty && !validMediaTypes.contains(mediaType)) {
@@ -325,44 +338,251 @@ object VariableWorkflowRequestUtils {
       }
       mediaType
     }
-    // Optional data source config depending on whether there is a replaceable input dataset or not.
-    val dataSourceConfig: Option[JsValue] = replaceableDatasets.dataSources.headOption.map(dataSourceId => replaceableDataSourceConfig(dataSourceId, mediaType, fileBasedPluginIds))
-    // Only parse resource if a variable input dataset is defined in the workflow
-    val resourceJson: Option[Option[JsValue]] = dataSourceConfig.map(_ => requestToInputResource(mediaType))
-    // Optional data sink config and corresponding mime type depending on whether a variable output dataset is part of the workflow.
-    val replaceableDataSinkConfigOpt: Option[VariableDataSinkConfig] = replaceableDatasets.sinks.headOption.map(datasetId => replaceableDataSinkConfig(datasetId, fileBasedPluginIds))
-    val resourceContentJson = resourceJson match {
-      case Some(Some(jsValue)) => Some(jsValue)
-      case Some(None) => None
-      case None => Some(JsArray(Seq.empty))
+    val multipartParts = request.body.asMultipartFormData.map(VariableWorkflowMultipartParts.apply)
+    val requestConfig = multipartParts.flatMap(_.config)
+    requestConfig.foreach(config => validateRequestConfig(config, replaceableDatasets))
+    val inputConfig = requestInputConfig(requestConfig, replaceableDatasets.dataSources, fileBasedPluginIds)
+    val inputs = multipartParts match {
+      case Some(parts) if parts.isMultiInput =>
+        datasetPartInputs(parts, replaceableDatasets.dataSources, inputConfig, fileBasedPluginIds)
+      case Some(parts) =>
+        legacyUploadInput(workflowTask, parts, replaceableDatasets.dataSources, mediaType, inputConfig, fileBasedPluginIds)
+      case None =>
+        requestBodyInput(workflowTask, replaceableDatasets.dataSources, mediaType, inputConfig, fileBasedPluginIds)
     }
-    val resources = resourceContentJson match {
-      case Some(content) =>
-        Json.obj(
-          INPUT_FILE_RESOURCE_NAME -> content
+    val sinkParameters = requestConfig match {
+      case Some(config) => config.dataSink.map(_.parameters).getOrElse(Map.empty)
+      case None => datasetParametersFromQuery(QUERY_DATA_SINK_CONFIG_PREFIX)
+    }
+    val configuredSinkType = requestConfig.flatMap(_.dataSink).flatMap(_.`type`)
+    val sinkConfig = replaceableDatasets.sinks.headOption.map(datasetId =>
+      replaceableDataSinkConfig(datasetId, requestedSinkFormat(fileBasedPluginIds, configuredSinkType), sinkParameters))
+    for (sink <- sinkConfig if inputs.uploadedFiles.exists(_.resourceNames.contains(sink.fileName))) {
+      throw BadUserInputException(s"An uploaded input file cannot be stored as '${sink.fileName}', because the replaceable output dataset writes to this file.")
+    }
+    val executionVariables = withRequestConfigVariables(parseExecutionVariables, requestConfig.map(_.executionVariables).getOrElse(Map.empty))
+    variableWorkflowRequestConfig(inputs.sources, inputs.inlineResources, sinkConfig, uploadedFilesResourceManager(inputs.uploadedFiles), executionVariables)
+  }
+
+  /** Checks that the request configuration only configures replaceable datasets of the workflow
+    * and is not combined with configuration query parameters. */
+  private def validateRequestConfig(config: VariableWorkflowConfig,
+                                    replaceableDatasets: AllReplaceableDatasets)
+                                   (implicit request: Request[_]): Unit = {
+    val unknownInputs = config.dataSources.keySet.diff(replaceableDatasets.dataSources.toSet)
+    if (unknownInputs.nonEmpty) {
+      throw BadUserInputException(s"The request configuration '$CONFIG_PART_NAME' configures datasets that are no replaceable inputs " +
+        s"of the workflow: ${unknownInputs.toSeq.sorted.mkString(", ")}.")
+    }
+    if (config.dataSink.isDefined && replaceableDatasets.sinks.isEmpty) {
+      throw BadUserInputException(s"The request configuration '$CONFIG_PART_NAME' configures a data sink, but the workflow has no replaceable output dataset.")
+    }
+    if (config.dataSink.exists(_.`type`.isDefined) && request.getQueryString(QUERY_PARAM_OUTPUT_TYPE).isDefined) {
+      throw BadUserInputException(s"The output type is set both in the request configuration '$CONFIG_PART_NAME' and in the " +
+        s"query parameter '$QUERY_PARAM_OUTPUT_TYPE'. Set it only in the request configuration.")
+    }
+    val queryConfigParameters = request.queryString.keys.filter(_.startsWith(QUERY_CONFIG_PREFIX))
+    if (queryConfigParameters.nonEmpty) {
+      throw BadUserInputException(s"The query parameters ${queryConfigParameters.toSeq.sorted.mkString(", ")} cannot be combined with the " +
+        s"request configuration '$CONFIG_PART_NAME'. Move them into the request configuration.")
+    }
+  }
+
+  /** The configuration of each replaceable input dataset, either from the request configuration or from the query.
+    * Query parameters do not name a dataset: source parameters are therefore only accepted for a single replaceable input,
+    * while auto-configuration applies to all inputs. */
+  private def requestInputConfig(requestConfig: Option[VariableWorkflowConfig],
+                                 replaceableInputs: Seq[String],
+                                 fileBasedPluginIds: Seq[String])
+                                (implicit request: Request[_]): String => VariableWorkflowSourceConfig = {
+    requestConfig match {
+      case Some(config) =>
+        for ((datasetId, sourceConfig) <- config.dataSources; pluginId <- sourceConfig.`type` if !fileBasedPluginIds.contains(pluginId)) {
+          throw BadUserInputException(s"Unsupported type '$pluginId' of the replaceable input dataset '$datasetId' in the request configuration " +
+            s"'$CONFIG_PART_NAME'. Must be the id of a file-based dataset plugin, e.g. json, xml, csv, excel or binaryFile.")
+        }
+        datasetId => config.dataSources.getOrElse(datasetId, VariableWorkflowSourceConfig())
+      case None =>
+        val queryParameters = datasetParametersFromQuery()
+        if (queryParameters.nonEmpty && replaceableInputs.size > 1) {
+          throw BadUserInputException(s"The '$QUERY_DATA_SOURCE_CONFIG_PREFIX*' query parameters cannot be assigned to one of the " +
+            s"${replaceableInputs.size} replaceable input datasets. Configure the input datasets in the request configuration '$CONFIG_PART_NAME' instead.")
+        }
+        val autoConfig = request.getQueryString(QUERY_CONFIG_PARAM_AUTO_CONFIG).map(_.trim).contains("true")
+        _ => VariableWorkflowSourceConfig(parameters = queryParameters, autoConfig = autoConfig)
+    }
+  }
+
+  /** The replaceable input dataset `datasetId` with its request configuration.
+    *
+    * @param defaultType Dataset type if the request configuration does not set one.
+    */
+  private def replaceableInput(datasetId: String,
+                               config: VariableWorkflowSourceConfig,
+                               defaultType: => String,
+                               resourceName: String): ReplaceableInputConfig = {
+    ReplaceableInputConfig(datasetId, config.`type`.getOrElse(defaultType), config.parameters, resourceName, config.autoConfig)
+  }
+
+  /** The content type of an uploaded file part without parameters. */
+  private def partMediaType(part: FilePart[TemporaryFile]): Option[String] = {
+    part.contentType.map(VariableWorkflowMultipartParts.mediaTypeWithoutParameters)
+  }
+
+  /** Inputs of a request that uploads one file per replaceable input dataset via 'dataset:<datasetId>' parts. */
+  private def datasetPartInputs(parts: VariableWorkflowMultipartParts,
+                                replaceableInputs: Seq[String],
+                                inputConfig: String => VariableWorkflowSourceConfig,
+                                fileBasedPluginIds: Seq[String]): VariableWorkflowInputs = {
+    val missingInputs = replaceableInputs.filterNot(parts.datasetFiles.contains)
+    val unknownInputs = parts.datasetFiles.keys.filterNot(replaceableInputs.contains).toSeq.sorted
+    if (missingInputs.nonEmpty || unknownInputs.nonEmpty) {
+      val missing = if (missingInputs.nonEmpty) s" Missing parts: ${missingInputs.map(DATASET_PART_PREFIX + _).mkString(", ")}." else ""
+      val unknown = if (unknownInputs.nonEmpty) s" Parts of datasets that are no replaceable inputs of the workflow: ${unknownInputs.map(DATASET_PART_PREFIX + _).mkString(", ")}." else ""
+      throw BadUserInputException(s"Each replaceable input dataset needs exactly one dataset part.$missing$unknown")
+    }
+    val inputs = for (datasetId <- replaceableInputs) yield {
+      val part = parts.datasetFiles(datasetId)
+      def contentTypeDatasetType: String = {
+        val contentType = partMediaType(part).getOrElse(throw BadUserInputException(s"The dataset part '$DATASET_PART_PREFIX$datasetId' has no content type. " +
+          s"Set the content type of the part or the dataset type in the request configuration '$CONFIG_PART_NAME'."))
+        sourceDatasetTypeForMediaType(Some(contentType), fileBasedPluginIds)
+      }
+      // Dataset IDs are safe file names and unique, so the stored files neither escape the resource directory nor collide.
+      val resourceName = datasetId + uploadedFileExtension(part.filename)
+      (replaceableInput(datasetId, inputConfig(datasetId), contentTypeDatasetType, resourceName), UploadedInputFile(part.ref, resourceName, Seq(resourceName)))
+    }
+    VariableWorkflowInputs(sources = inputs.map(_._1), uploadedFiles = inputs.map(_._2))
+  }
+
+  /** Input of a multipart request without dataset parts: the first uploaded file feeds the single replaceable input dataset. */
+  private def legacyUploadInput(workflowTask: Task[Workflow],
+                                parts: VariableWorkflowMultipartParts,
+                                replaceableInputs: Seq[String],
+                                mediaType: Option[String],
+                                inputConfig: String => VariableWorkflowSourceConfig,
+                                fileBasedPluginIds: Seq[String]): VariableWorkflowInputs = {
+    checkSingleReplaceableInput(workflowTask, replaceableInputs)
+    replaceableInputs.headOption match {
+      case Some(datasetId) =>
+        val file = parts.legacyFile.getOrElse(throw BadUserInputException(s"No input file has been uploaded for the replaceable input dataset " +
+          s"'$datasetId'. Upload it as file part '$DATASET_PART_PREFIX$datasetId'."))
+        val fileName = uploadedFileName(file.filename)
+        VariableWorkflowInputs(
+          sources = Seq(replaceableInput(datasetId, inputConfig(datasetId),
+            sourceDatasetTypeForMediaType(partMediaType(file).orElse(mediaType), fileBasedPluginIds), INPUT_FILE_RESOURCE_NAME)),
+          uploadedFiles = Seq(UploadedInputFile(file.ref, fileName, Seq(INPUT_FILE_RESOURCE_NAME, fileName)))
         )
       case None =>
-        Json.obj()
+        VariableWorkflowInputs()
     }
+  }
+
+  /** Input of a request that is not multipart/form-data: the request body or the query parameters feed the single replaceable input dataset. */
+  private def requestBodyInput(workflowTask: Task[Workflow],
+                               replaceableInputs: Seq[String],
+                               mediaType: Option[String],
+                               inputConfig: String => VariableWorkflowSourceConfig,
+                               fileBasedPluginIds: Seq[String])
+                              (implicit request: Request[AnyContent]): VariableWorkflowInputs = {
+    checkSingleReplaceableInput(workflowTask, replaceableInputs)
+    replaceableInputs.headOption match {
+      case Some(datasetId) =>
+        VariableWorkflowInputs(
+          sources = Seq(replaceableInput(datasetId, inputConfig(datasetId),
+            sourceDatasetTypeForMediaType(mediaType, fileBasedPluginIds), INPUT_FILE_RESOURCE_NAME)),
+          inlineResources = Map(INPUT_FILE_RESOURCE_NAME -> requestToInputResource(mediaType))
+        )
+      case None =>
+        VariableWorkflowInputs()
+    }
+  }
+
+  private def checkSingleReplaceableInput(workflowTask: Task[Workflow], replaceableInputs: Seq[String]): Unit = {
+    if (replaceableInputs.size > 1) {
+      throw BadUserInputException(s"Workflow task '${workflowTask.label()}' has ${replaceableInputs.size} replaceable input datasets " +
+        s"(${replaceableInputs.mkString(", ")}). Upload one input file per replaceable input dataset in a multipart/form-data request " +
+        s"with file parts named '$DATASET_PART_PREFIX<datasetId>'.")
+    }
+  }
+
+  /** The extension of an uploaded file name, if it is a plain alphanumeric one.
+    * It is kept, because file-based datasets recognize ZIP archives by their file name. */
+  private def uploadedFileExtension(fileName: String): String = {
+    val baseName = fileName.substring(fileName.lastIndexWhere(c => c == '/' || c == '\\') + 1)
+    val dotIndex = baseName.lastIndexOf('.')
+    val extension = if (dotIndex >= 0) baseName.substring(dotIndex + 1) else ""
+    if (extension.nonEmpty && extension.length <= MAX_FILE_EXTENSION_LENGTH && extension.forall(c => c < 128 && c.isLetterOrDigit)) {
+      "." + extension.toLowerCase(Locale.ROOT)
+    } else {
+      ""
+    }
+  }
+
+  /** The last path segment of an uploaded file name.
+    * Otherwise someone could send a path like '../../home/foo/bar.txt' to write to other files on the system. */
+  private def uploadedFileName(fileName: String): String = {
+    Try(Paths.get(fileName).getFileName).toOption
+      .flatMap(Option(_))
+      .map(_.toString)
+      .filter(name => name.nonEmpty && name != "." && name != "..")
+      .getOrElse(INPUT_FILE_RESOURCE_NAME)
+  }
+
+  /** Stores the uploaded files in a new resource directory that is removed when the resource manager is garbage collected.
+    * The files are kept that long, because the workflow execution can be restarted. */
+  private[variableWorkflow] def uploadedFilesResourceManager(uploadedFiles: Seq[UploadedInputFile]): FileMapResourceManager = {
+    val baseDir = Files.createTempDirectory(tempFileBaseDir, "variableWorkflowResourceManager")
+    try {
+      val fileMap = uploadedFiles.flatMap { uploadedFile =>
+        val storedFile = baseDir.resolve(uploadedFile.fileName)
+        uploadedFile.file.moveTo(storedFile, replace = true)
+        uploadedFile.resourceNames.map(_ -> storedFile)
+      }
+      FileMapResourceManager(baseDir, fileMap.toMap, removeFilesOnGc = true)
+    } catch {
+      case NonFatal(ex) =>
+        // No resource manager exists yet that would remove the files that have already been stored.
+        FileUtils.toFileUtils(baseDir.toFile).deleteRecursive()
+        throw ex
+    }
+  }
+
+  /** Adds the execution variables of the request configuration. */
+  private def withRequestConfigVariables(variables: TemplateVariables, configVariables: Map[String, String]): TemplateVariables = {
+    val duplicateNames = variables.variables.map(_.name).toSet.intersect(configVariables.keySet)
+    if (duplicateNames.nonEmpty) {
+      throw BadUserInputException(s"The following execution variables are defined both in the request configuration '$CONFIG_PART_NAME' " +
+        s"and as '$EXECUTION_VARIABLES_QUERY_PREFIX' query parameters: ${duplicateNames.toSeq.sorted.mkString(", ")}")
+    }
+    TemplateVariables(variables.variables ++ configVariables.map { case (name, value) =>
+      TemplateVariable(name, value, scope = VariableScope.execution)
+    })
+  }
+
+  /** Builds the parameters of the workflow executor from the resolved inputs and output. */
+  private def variableWorkflowRequestConfig(sources: Seq[ReplaceableInputConfig],
+                                            inlineResources: Map[String, JsValue],
+                                            sinkConfig: Option[VariableDataSinkConfig],
+                                            resourceManager: FileMapResourceManager,
+                                            executionVariables: TemplateVariables)
+                                           (implicit project: Project, userContext: UserContext): VariableWorkflowRequestConfig = {
     val workflowConfig = Json.obj(
-      "DataSources" -> dataSourceConfig.toSeq,
-      "Sinks" -> replaceableDataSinkConfigOpt.map(_.configJson).toSeq,
-      "Resources" -> resources,
-      "config" -> Json.obj(
-        "autoConfig" -> request.getQueryString(QUERY_CONFIG_PARAM_AUTO_CONFIG).map(_.trim).contains("true")
-      )
+      "DataSources" -> sources.map(source => datasetConfigJson(source.datasetId, source.datasetType, source.parameters, source.resourceName)),
+      "Sinks" -> sinkConfig.map(_.configJson).toSeq,
+      "Resources" -> JsObject(inlineResources),
+      "config" -> Json.obj("autoConfigDataSources" -> sources.filter(_.autoConfig).map(_.datasetId))
     )
     implicit val pluginContext: PluginContext = PluginContext.fromProject(project)
-    val executionVars = parseExecutionVariables
     VariableWorkflowRequestConfig(
       configParameters = ParameterValues(Map(
         "configuration" -> ParameterStringValue(workflowConfig.toString()),
         "configurationType" -> ParameterStringValue(jsonMimeType),
-        "optionalPrimaryResourceManager" -> ParameterObjectValue(OptionalPrimaryResourceManagerParameter(Some(variableWorkflowFileResourceManager))),
-        WorkflowExecutorFactory.EXECUTION_VARIABLES_PARAMETER -> ParameterObjectValue(TemplateVariablesParameter(executionVars))
+        "optionalPrimaryResourceManager" -> ParameterObjectValue(OptionalPrimaryResourceManagerParameter(Some(resourceManager))),
+        WorkflowExecutorFactory.EXECUTION_VARIABLES_PARAMETER -> ParameterObjectValue(TemplateVariablesParameter(executionVariables))
       )),
-      variableDataSinkConfig = replaceableDataSinkConfigOpt.map(_.mimeType),
-      executionVariables = executionVars
+      variableDataSinkConfig = sinkConfig.map(_.mimeType),
+      executionVariables = executionVariables
     )
   }
 
@@ -418,20 +638,20 @@ object VariableWorkflowRequestUtils {
     val resolvedSourceType: String = sourceDatasetTypeForMediaType(inputMimeType, fileBasedPluginIds)
     val CustomMimeType = customMimeTypeRegex
     val outMime = outputMimeType.getOrElse(jsonMimeType)
-    val (sinkDatasetType, fixedSinkParameters, sinkMimeType) = outMime match {
+    val sinkFormat = outMime match {
       // Custom file-based plugin output types, mirroring the HTTP endpoint (pluginIdFromAcceptedTypes).
-      case CustomMimeType(pluginId) if fileBasedPluginIds.contains(pluginId) => (pluginId, Map.empty[String, String], outMime)
-      case accepted if acceptedMimeType.contains(accepted) => acceptedMimeTypeToSinkConfig(accepted)
+      case CustomMimeType(pluginId) if fileBasedPluginIds.contains(pluginId) => SinkFormat(pluginId, Map.empty, outMime)
+      case accepted if acceptedMimeType.contains(accepted) => acceptedMimeTypeToSinkFormat(accepted)
       case unsupported =>
         throw NotAcceptableException(s"Unsupported output type '$unsupported'. Supported: ${acceptedMimeType.mkString(", ")} " +
           "and application/x-plugin-<PLUGIN_ID> for file-based plugins.")
     }
 
-    val dataSourceConfig: Option[JsValue] = replaceableDatasets.dataSources.headOption.map { dataSourceId =>
-      datasetConfigJson(dataSourceId, resolvedSourceType, sourceDatasetParameters, INPUT_FILE_RESOURCE_NAME)
+    val sources = replaceableDatasets.dataSources.headOption.toSeq.map { dataSourceId =>
+      ReplaceableInputConfig(dataSourceId, resolvedSourceType, sourceDatasetParameters, INPUT_FILE_RESOURCE_NAME, autoConfig)
     }
-    val resourceContent: Option[JsValue] = dataSourceConfig.map { _ =>
-      inputPayload match {
+    val inlineResources: Map[String, JsValue] = sources.headOption.map { _ =>
+      val content = inputPayload match {
         case Some(payload) if resolvedSourceType == "json" =>
           // Fail as bad input instead of leaking Jackson's JsonParseException as an internal error.
           try Json.parse(payload) catch { case NonFatal(ex) => throw BadUserInputException(s"Input data is not valid JSON: ${ex.getMessage}") }
@@ -444,42 +664,16 @@ object VariableWorkflowRequestUtils {
           throw BadUserInputException(s"Input format '${inputMimeType.getOrElse("")}' was given, but no input data was provided. " +
             "Provide the input payload, or omit the input format to feed an empty JSON input into the replaceable input dataset.")
       }
-    }
-    val sinkConfigOpt: Option[VariableDataSinkConfig] = replaceableDatasets.sinks.headOption.map { datasetId =>
-      VariableDataSinkConfig(datasetConfigJson(datasetId, sinkDatasetType, fixedSinkParameters ++ sinkDatasetParameters, outputFileName(datasetId, sinkDatasetType)), sinkMimeType)
-    }
-    val resources = resourceContent.map(c => Json.obj(INPUT_FILE_RESOURCE_NAME -> c)).getOrElse(Json.obj())
-    val workflowConfig = Json.obj(
-      "DataSources" -> dataSourceConfig.toSeq,
-      "Sinks" -> sinkConfigOpt.map(_.configJson).toSeq,
-      "Resources" -> resources,
-      "config" -> Json.obj("autoConfig" -> autoConfig)
-    )
-    val resourceManager = FileMapResourceManager(
-      Files.createTempDirectory(tempFileBaseDir, "variableWorkflowResourceManager"), Map.empty, removeFilesOnGc = true)
-    implicit val pluginContext: PluginContext = PluginContext.fromProject(project)
-    VariableWorkflowRequestConfig(
-      configParameters = ParameterValues(Map(
-        "configuration" -> ParameterStringValue(workflowConfig.toString()),
-        "configurationType" -> ParameterStringValue(jsonMimeType),
-        "optionalPrimaryResourceManager" -> ParameterObjectValue(OptionalPrimaryResourceManagerParameter(Some(resourceManager))),
-        WorkflowExecutorFactory.EXECUTION_VARIABLES_PARAMETER -> ParameterObjectValue(TemplateVariablesParameter(executionVariables))
-      )),
-      variableDataSinkConfig = sinkConfigOpt.map(_.mimeType),
-      executionVariables = executionVariables
-    )
+      INPUT_FILE_RESOURCE_NAME -> content
+    }.toMap
+    val sinkConfig = replaceableDatasets.sinks.headOption.map(datasetId => replaceableDataSinkConfig(datasetId, sinkFormat, sinkDatasetParameters))
+    variableWorkflowRequestConfig(sources, inlineResources, sinkConfig, uploadedFilesResourceManager(Seq.empty), executionVariables)
   }
 
-  /* Builds the (JSON) input entity from the request parameters (form URL encoded or query string).
-   * Or returns None if the request is a multipart/form-data request and the input file has been uploaded.
-   */
+  /* Builds the (JSON) input entity from the request body or the request parameters (form URL encoded or query string). */
   private[variableWorkflow] def requestToInputResource(mediaType: Option[String])
-                                                      (implicit request: Request[_]): Option[JsValue] = {
-    if(request.body.isInstanceOf[AnyContentAsMultipartFormData]) {
-      // Input resource is part of multipart/form-data request and will be loaded directly into the resource manager.
-      return None
-    }
-    val inputResource = request.body match {
+                                                      (implicit request: Request[_]): JsValue = {
+    request.body match {
       case AnyContentAsFormUrlEncoded(v) =>
         parametersToJsonResource(v)
       case AnyContentAsJson(jsObject: JsObject) =>
@@ -513,7 +707,6 @@ object VariableWorkflowRequestUtils {
       case _ =>
         throwUnsupportedMediaType(request.contentType.getOrElse("-none-"))
     }
-    Some(inputResource)
   }
 
   private def throwUnsupportedMediaType(givenMediaType: String): Nothing = {
