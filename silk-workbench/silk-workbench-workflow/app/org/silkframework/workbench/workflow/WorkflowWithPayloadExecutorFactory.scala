@@ -8,6 +8,7 @@ import org.silkframework.runtime.plugin.annotations.{Param, Plugin}
 import org.silkframework.runtime.plugin.types.MultilineStringParameter
 import org.silkframework.runtime.plugin.{PluginContext, PluginObjectParameterNoSchemaAndSerialization, TaskResolver}
 import org.silkframework.runtime.templating.{TemplateVariablesParameter, TemplateVariables}
+import org.silkframework.runtime.validation.BadUserInputException
 import org.silkframework.runtime.resource.{ResourceManager, WritableResource}
 import org.silkframework.runtime.serialization.{ReadContext, WriteContext, XmlFormat}
 import org.silkframework.serialization.json.WriteOnlyJsonFormat
@@ -169,16 +170,32 @@ class WorkflowWithPayloadExecutor(task: ProjectTask[Workflow], config: WorkflowW
     val (sinkResourceManager, resultResourceManager) = createInMemoryResourceManagerForResources(workflowJson, projectName,
       withProjectResources = true, primaryResourceManager)
     val sinks = createDatasets(workflowJson, Some(sinkIds), property = "Sinks", originalDatasetParameters)(sinkResourceManager)
-    val autoConfig = (workflowJson \ "config" \ "autoConfig").asOpt[Boolean].getOrElse(false)
-    if(autoConfig) {
+    val autoConfigAll = configValue[Boolean](workflowJson, "autoConfig").getOrElse(false)
+    val autoConfigIds = configValue[Set[String]](workflowJson, "autoConfigDataSources").getOrElse(Set.empty)
+    val unknownAutoConfigIds = autoConfigIds.diff(dataSources.keySet)
+    if(unknownAutoConfigIds.nonEmpty) {
+      throw BadUserInputException(s"'config.autoConfigDataSources' contains IDs that are no replaceable input datasets configured in 'DataSources': " +
+        unknownAutoConfigIds.toSeq.sorted.mkString(", "))
+    }
+    if(autoConfigAll || autoConfigIds.nonEmpty) {
       val project = getProject(projectName)
       implicit val pluginContext: PluginContext = PluginContext(project.config.prefixes, sourceResourceManager, userContext, Some(project.id), taskResolver = TaskResolver.empty)
-      dataSources = dataSources.view.mapValues {
-        case autoConfigDataset: DatasetPluginAutoConfigurable[_] => autoConfigDataset.autoConfigured
-        case other: Dataset => other
-      }.toMap
+      dataSources = dataSources.map {
+        case (id, autoConfigDataset: DatasetPluginAutoConfigurable[_]) if autoConfigAll || autoConfigIds.contains(id) => id -> autoConfigDataset.autoConfigured
+        case other => other
+      }
     }
     (dataSources, sinks, resultResourceManager)
+  }
+
+  /** Reads an optional value of the optional 'config' object of a JSON configuration. */
+  private def configValue[T: Reads](workflowJson: JsObject, key: String): Option[T] = {
+    val config = (workflowJson \ "config").validateOpt[JsObject].getOrElse(
+      throw BadUserInputException("'config' in the workflow configuration must be a JSON object."))
+    config.flatMap { configJson =>
+      (configJson \ key).validateOpt[T].getOrElse(
+        throw BadUserInputException(s"Invalid value of 'config.$key' in the workflow configuration."))
+    }
   }
 
   /** Create data sources and sinks for variable datasets in the workflow from the XML configuration. */

@@ -1,7 +1,9 @@
 package controllers.workflowApi
 
+import akka.NotUsed
 import akka.stream.scaladsl.{FileIO, Source}
-import controllers.workflowApi.variableWorkflow.VariableWorkflowRequestUtils
+import akka.util.ByteString
+import controllers.workflowApi.variableWorkflow.{VariableWorkflowMultipartParts, VariableWorkflowRequestUtils}
 import controllers.workflowApi.workflow.{WorkflowInfo, WorkflowWarningInfo}
 import controllers.workspace.ActivityClient
 import controllers.workspace.activityApi.StartActivityResponse
@@ -27,10 +29,13 @@ import org.silkframework.workspace.activity.workflow.{Workflow, WorkflowDataset,
 import org.silkframework.workspace.annotation.UiAnnotations
 import play.api.libs.json.{JsArray, JsValue, Json}
 import play.api.libs.ws.WSResponse
-import play.api.mvc.MultipartFormData.FilePart
+import play.api.mvc.MultipartFormData
+import play.api.mvc.MultipartFormData.{DataPart, FilePart}
 import play.api.routing.Router
 
-import java.io.File
+import java.io.{ByteArrayOutputStream, File}
+import java.nio.charset.StandardCharsets
+import java.util.zip.{ZipEntry, ZipOutputStream}
 import scala.concurrent.Future
 
 class SimpleVariableWorkflowApiTest extends AnyFlatSpec with BeforeAndAfterAll
@@ -479,7 +484,7 @@ class SimpleVariableWorkflowApiTest extends AnyFlatSpec with BeforeAndAfterAll
       fileBasedPluginIds = Seq.empty,
       autoConfig = true
     )
-    (configurationJson(config) \ "config" \ "autoConfig").as[Boolean] mustBe true
+    (configurationJson(config) \ "config" \ "autoConfigDataSources").as[Seq[String]] mustBe Seq(variableInputDataset)
     val output = workflowTask.activity[WorkflowWithPayloadExecutor].startBlockingAndGetValue(config.configParameters)
     val body = output.resourceManager.get(VariableWorkflowRequestUtils.OUTPUT_FILE_RESOURCE_NAME).loadAsString()
     body must include ("sourceVal1")
@@ -597,6 +602,250 @@ class SimpleVariableWorkflowApiTest extends AnyFlatSpec with BeforeAndAfterAll
     checkResponseExactStatusCode(
       executeVariableWorkflow(inputOutputWorkflow, contentOpt = Some((jsonPayload, APPLICATION_JSON)),
         additionalQueryParameters = Map(executionVariableParam)), BAD_REQUEST)
+  }
+
+  // Replaceable inputs whose IDs collide with a reserved name and contain a dash.
+  private val configInput = "config"
+  private val myDataInput = "my-data"
+  private val multiInputWorkflow = "multiInputWorkflow"
+  private val configPartName = VariableWorkflowMultipartParts.CONFIG_PART_NAME
+
+  // 'config' feeds the replaceable output, 'my-data' feeds the project's output CSV dataset.
+  private lazy val multiInputWorkflowSetup: Unit = {
+    val transformTask = "b944ba5e-87b1-4511-8d67-02cb00da6baf_Transform"
+    val outputCsvDataset = "e8bb23f6-0854-45b1-ae1d-ad639cb9f7eb_OutputCSV"
+    val multiOutput = "multiOutput"
+    for (datasetId <- Seq(configInput, myDataInput, multiOutput)) {
+      project.addTask[GenericDatasetSpec](datasetId, DatasetSpec(InMemoryDataset()))
+    }
+    val workflow = Workflow(
+      operators = Seq(
+        WorkflowOperator(Seq(Some(configInput)), transformTask, Seq(multiOutput), Seq(), (0, 0), "transformConfig", Seq.empty, Seq.empty),
+        WorkflowOperator(Seq(Some(myDataInput)), transformTask, Seq(outputCsvDataset), Seq(), (0, 0), "transformMyData", Seq.empty, Seq.empty)
+      ),
+      datasets = Seq(
+        WorkflowDataset(Seq(), configInput, Seq("transformConfig"), (0, 0), configInput, Seq.empty, Seq.empty),
+        WorkflowDataset(Seq(), myDataInput, Seq("transformMyData"), (0, 0), myDataInput, Seq.empty, Seq.empty),
+        WorkflowDataset(Seq(Some("transformConfig")), multiOutput, Seq(), (0, 0), multiOutput, Seq.empty, Seq.empty),
+        WorkflowDataset(Seq(Some("transformMyData")), outputCsvDataset, Seq(), (0, 0), outputCsvDataset, Seq.empty, Seq.empty)
+      ),
+      uiAnnotations = UiAnnotations(),
+      replaceableInputs = Seq(configInput, myDataInput),
+      replaceableOutputs = Seq(multiOutput)
+    )
+    project.addTask[Workflow](multiInputWorkflow, workflow)
+  }
+
+  private val semicolonCsvInput = s"$sourceProperty1;$sourceProperty2\nconfigVal1;configVal2\n"
+  private val jsonInput = s"""[{"$sourceProperty1": "myDataVal1", "$sourceProperty2": "myDataVal2"}]"""
+  private def configInputPart(contentType: String = "text/csv") = uploadPart(s"dataset:$configInput", "customers.csv", semicolonCsvInput, Some(contentType))
+  private val myDataInputPart = uploadPart(s"dataset:$myDataInput", "orders.json", jsonInput, Some(APPLICATION_JSON))
+  private val semicolonSeparatorConfig = DataPart(configPartName, s"""{"dataSources": {"$configInput": {"parameters": {"separator": ";"}}}}""")
+
+  it should "execute a workflow with several replaceable inputs given as dataset parts" in {
+    multiInputWorkflowSetup
+    val response = checkResponseExactStatusCode(
+      executeVariableWorkflowMultipart(multiInputWorkflow, Seq(configInputPart(), myDataInputPart, semicolonSeparatorConfig)))
+    response.body must include ("configVal1,configVal2")
+    response.body must not include "myDataVal1"
+    readAndDeleteOutputCsv() mustBe Seq(s"${targetProp(1)},${targetProp(2)}", "myDataVal1,myDataVal2")
+  }
+
+  it should "apply query configuration parameters to all inputs of a multi-input request without configuration part" in {
+    multiInputWorkflowSetup
+    val response = checkResponseExactStatusCode(
+      executeVariableWorkflowMultipart(multiInputWorkflow, Seq(configInputPart(), myDataInputPart),
+        additionalQueryParameters = Map(
+          VariableWorkflowRequestUtils.QUERY_CONFIG_PARAM_AUTO_CONFIG -> "true",
+          s"${VariableWorkflowRequestUtils.QUERY_DATA_SINK_CONFIG_PREFIX}separator" -> "|")))
+    response.body must include ("configVal1|configVal2")
+    readAndDeleteOutputCsv() mustBe Seq(s"${targetProp(1)},${targetProp(2)}", "myDataVal1,myDataVal2")
+  }
+
+  it should "choose the input dataset type from the configuration part over the part content type" in {
+    multiInputWorkflowSetup
+    val config = DataPart(configPartName, s"""{"dataSources": {"$configInput": {"type": "csv", "parameters": {"separator": ";"}}}}""")
+    val response = checkResponseExactStatusCode(
+      executeVariableWorkflowMultipart(multiInputWorkflow, Seq(configInputPart(BinaryFileDataset.mimeType), myDataInputPart, config)))
+    response.body must include ("configVal1,configVal2")
+    readAndDeleteOutputCsv()
+  }
+
+  it should "auto-configure only the inputs that enable it in the configuration part" in {
+    multiInputWorkflowSetup
+    val semicolonMyDataPart = uploadPart(s"dataset:$myDataInput", "orders.csv", s"$sourceProperty1;$sourceProperty2\nmyDataVal1;myDataVal2\n", Some("text/csv"))
+    def autoConfigPart(inputs: String*) = DataPart(configPartName,
+      inputs.map(input => s""""$input": {"autoConfig": true}""").mkString("""{"dataSources": {""", ", ", "}}"))
+    val response = checkResponseExactStatusCode(
+      executeVariableWorkflowMultipart(multiInputWorkflow, Seq(configInputPart(), semicolonMyDataPart, autoConfigPart(configInput))))
+    response.body must include ("configVal1,configVal2")
+    readAndDeleteOutputCsv().mkString("\n") must not include "myDataVal1"
+    checkResponseExactStatusCode(
+      executeVariableWorkflowMultipart(multiInputWorkflow, Seq(configInputPart(), semicolonMyDataPart, autoConfigPart(configInput, myDataInput))))
+    readAndDeleteOutputCsv() mustBe Seq(s"${targetProp(1)},${targetProp(2)}", "myDataVal1,myDataVal2")
+  }
+
+  it should "choose the output type from the configuration part over the ACCEPT header" in {
+    multiInputWorkflowSetup
+    val config = DataPart(configPartName, s"""{"dataSources": {"$configInput": {"parameters": {"separator": ";"}}}, "dataSink": {"type": "json"}}""")
+    val response = checkResponseExactStatusCode(
+      executeVariableWorkflowMultipart(multiInputWorkflow, Seq(configInputPart(), myDataInputPart, config), acceptMimeType = APPLICATION_XML))
+    response.contentType mustBe APPLICATION_JSON
+    checkForCorrectReturnType(APPLICATION_JSON, response.body, noValues = false)
+    checkForValues(1, Seq("configVal1"), response.body)
+    readAndDeleteOutputCsv()
+  }
+
+  it should "reject an output type in both the configuration part and the query" in {
+    multiInputWorkflowSetup
+    val config = DataPart(configPartName, s"""{"dataSink": {"type": "json"}}""")
+    checkResponseExactStatusCode(executeVariableWorkflowMultipart(multiInputWorkflow,
+      Seq(configInputPart(), myDataInputPart, config), additionalQueryParameters = Map(outputTypeParam -> "json")), BAD_REQUEST)
+  }
+
+  it should "accept part content types with parameters" in {
+    multiInputWorkflowSetup
+    val response = checkResponseExactStatusCode(executeVariableWorkflowMultipart(multiInputWorkflow,
+      Seq(configInputPart("text/csv; charset=utf-8"), myDataInputPart, semicolonSeparatorConfig)))
+    response.body must include ("configVal1,configVal2")
+    readAndDeleteOutputCsv()
+    val legacyResponse = checkResponseExactStatusCode(executeVariableWorkflowMultipart(inputOutputWorkflow,
+      Seq(uploadPart("hello", "input.xml", xmlInput, Some(s"$APPLICATION_XML; charset=utf-8"))), acceptMimeType = APPLICATION_XML))
+    checkForValues(1, Seq("some value"), legacyResponse.body)
+  }
+
+  it should "read ZIP archives uploaded for bulk-capable input datasets" in {
+    multiInputWorkflowSetup
+    val zipPart = FilePart(s"dataset:$configInput", "inputs.zip", Some(BinaryFileDataset.mimeType), Source.single(ByteString(zipArchive(Seq(
+      "a.csv" -> s"$sourceProperty1,$sourceProperty2\nzipValA1,zipValA2\n",
+      "b.csv" -> s"$sourceProperty1,$sourceProperty2\nzipValB1,zipValB2\n"
+    )))))
+    val config = DataPart(configPartName, s"""{"dataSources": {"$configInput": {"type": "csv"}}}""")
+    val response = checkResponseExactStatusCode(executeVariableWorkflowMultipart(multiInputWorkflow, Seq(zipPart, myDataInputPart, config)))
+    response.body must include ("zipValA1,zipValA2")
+    response.body must include ("zipValB1,zipValB2")
+    readAndDeleteOutputCsv()
+  }
+
+  it should "reject multi-input requests whose parts do not match the replaceable inputs" in {
+    multiInputWorkflowSetup
+    val validParts = Seq(configInputPart(), myDataInputPart)
+    val invalidRequests: Seq[(String, Seq[MultipartFormData.Part[Source[ByteString, _]]])] = Seq(
+      "missing input" -> Seq(configInputPart()),
+      "unknown dataset" -> (validParts :+ uploadPart("dataset:unknown", "unknown.csv", "a,b", Some("text/csv"))),
+      "dataset part as text part" -> Seq(configInputPart(), DataPart(s"dataset:$myDataInput", jsonInput)),
+      "unknown part kind" -> (validParts :+ uploadPart("resource:lookup.csv", "lookup.csv", "a,b", Some("text/csv"))),
+      "file part without part kind" -> (validParts :+ uploadPart("file", "file.csv", "a,b", Some("text/csv"))),
+      "text part without part kind" -> (validParts :+ DataPart("comment", "some text")),
+      "invalid configuration" -> (validParts :+ DataPart(configPartName, "{")),
+      "configuration for unknown dataset" -> (validParts :+ DataPart(configPartName, """{"dataSources": {"unknown": {}}}""")),
+      "configuration with unknown dataset type" -> (validParts :+ DataPart(configPartName, s"""{"dataSources": {"$configInput": {"type": "noSuchPlugin"}}}""")),
+      "configuration with unknown output type" -> (validParts :+ DataPart(configPartName, """{"dataSink": {"type": "noSuchPlugin"}}""")),
+      "configuration with non-file-based output type" -> (validParts :+ DataPart(configPartName, """{"dataSink": {"type": "sparqlEndpoint"}}"""))
+    )
+    for ((description, parts) <- invalidRequests) {
+      withClue(description) {
+        checkResponseExactStatusCode(executeVariableWorkflowMultipart(multiInputWorkflow, parts), BAD_REQUEST)
+      }
+    }
+  }
+
+  it should "reject requests without dataset parts for workflows with several replaceable inputs" in {
+    multiInputWorkflowSetup
+    checkResponseExactStatusCode(
+      executeVariableWorkflow(multiInputWorkflow, contentOpt = Some((jsonInput, APPLICATION_JSON))), BAD_REQUEST)
+    checkResponseExactStatusCode(
+      executeVariableWorkflowMultipart(multiInputWorkflow, Seq(uploadPart("file", "orders.json", jsonInput, Some(APPLICATION_JSON)))), BAD_REQUEST)
+  }
+
+  it should "reject query configuration parameters that compete with or cannot be assigned in a multi-input request" in {
+    multiInputWorkflowSetup
+    val sinkSeparator = s"${VariableWorkflowRequestUtils.QUERY_DATA_SINK_CONFIG_PREFIX}separator" -> "|"
+    val sourceSeparator = s"${VariableWorkflowRequestUtils.QUERY_DATA_SOURCE_CONFIG_PREFIX}separator" -> ";"
+    checkResponseExactStatusCode(executeVariableWorkflowMultipart(multiInputWorkflow,
+      Seq(configInputPart(), myDataInputPart, semicolonSeparatorConfig), additionalQueryParameters = Map(sinkSeparator)), BAD_REQUEST)
+    checkResponseExactStatusCode(executeVariableWorkflowMultipart(multiInputWorkflow,
+      Seq(configInputPart(), myDataInputPart), additionalQueryParameters = Map(sourceSeparator)), BAD_REQUEST)
+  }
+
+  it should "reject an execution variable defined both in the configuration part and as query parameter" in {
+    multiInputWorkflowSetup
+    val config = DataPart(configPartName, s"""{"${VariableWorkflowRequestUtils.EXECUTION_VARIABLES_KEY}": {"myVar": "config value"}}""")
+    checkResponseExactStatusCode(executeVariableWorkflowMultipart(multiInputWorkflow,
+      Seq(configInputPart(), myDataInputPart, config), additionalQueryParameters = Map(executionVariableParam)), BAD_REQUEST)
+  }
+
+  private val xmlInput = s"""<?xml version='1.0' encoding='utf-8'?>
+                            |<Root><$sourceProperty1>some value</$sourceProperty1></Root>""".stripMargin
+
+  it should "accept dataset parts for workflows with a single replaceable input" in {
+    val response = checkResponseExactStatusCode(executeVariableWorkflowMultipart(inputOutputWorkflow,
+      Seq(uploadPart(s"dataset:$variableInputDataset", "input.xml", xmlInput, Some(APPLICATION_XML))), acceptMimeType = APPLICATION_XML))
+    checkForValues(1, Seq("some value"), response.body)
+  }
+
+  it should "use the first file of a legacy multipart request even if a later file has the same name" in {
+    val response = checkResponseExactStatusCode(executeVariableWorkflowMultipart(inputOutputWorkflow, Seq(
+      uploadPart("hello", "same.xml", xmlInput, Some(APPLICATION_XML)),
+      uploadPart("other", "same.xml", s"<Root><$sourceProperty1>other value</$sourceProperty1></Root>", Some(APPLICATION_XML)),
+      DataPart("comment", "ignored")
+    ), acceptMimeType = APPLICATION_XML))
+    checkForValues(1, Seq("some value"), response.body)
+    response.body must not include "other value"
+  }
+
+  it should "apply the configuration part to the input of a legacy multipart request" in {
+    val config = DataPart(configPartName, s"""{"dataSources": {"$variableInputDataset": {"type": "xml"}}}""")
+    val response = checkResponseExactStatusCode(executeVariableWorkflowMultipart(inputOutputWorkflow,
+      Seq(uploadPart("hello", "input.dat", xmlInput, Some(BinaryFileDataset.mimeType)), config), acceptMimeType = APPLICATION_XML))
+    checkForValues(1, Seq("some value"), response.body)
+  }
+
+  it should "accept any part names in a legacy multipart request" in {
+    val response = checkResponseExactStatusCode(executeVariableWorkflowMultipart(inputOutputWorkflow, Seq(
+      uploadPart("file:1", "input.xml", xmlInput, Some(APPLICATION_XML)),
+      DataPart("meta:comment", "ignored")
+    ), acceptMimeType = APPLICATION_XML))
+    checkForValues(1, Seq("some value"), response.body)
+  }
+
+  it should "execute and restart a multi-input workflow asynchronously" in {
+    multiInputWorkflowSetup
+    val path = controllers.workflowApi.routes.WorkflowApi.executeVariableWorkflowAsync(projectId, multiInputWorkflow).url
+    val startRequest = client.url(s"$baseUrl$path").withQueryStringParameters(outputTypeParam -> "csv")
+    val body: Source[MultipartFormData.Part[Source[ByteString, _]], NotUsed] = Source(List(
+      uploadPart(s"dataset:$configInput", "customers.async", semicolonCsvInput, Some("text/csv")),
+      uploadPart(s"dataset:$myDataInput", "orders.async", jsonInput, Some(APPLICATION_JSON)),
+      semicolonSeparatorConfig
+    ))
+    val startResponse = JsonHelpers.fromJsonValidated[StartActivityResponse](checkResponse(startRequest.post(body)).json)
+    val activityClient = new ActivityClient(baseUrl, projectId, multiInputWorkflow)
+    activityClient.waitForActivity(startResponse.activityId, Some(startResponse.instanceId))
+    val result = checkResponseExactStatusCode(getVariableWorkflowResult(multiInputWorkflow, startResponse.instanceId, acceptMimeType = "text/csv"))
+    result.body must include ("configVal1,configVal2")
+    readAndDeleteOutputCsv()
+
+    val restartRequest = client.url(s"$baseUrl/workspace/projects/$projectId/tasks/$multiInputWorkflow/activities/${startResponse.activityId}/restart")
+      .withQueryStringParameters("instance" -> startResponse.instanceId, "blocking" -> "true")
+    checkResponseExactStatusCode(restartRequest.post(""))
+    val restartedResult = checkResponseExactStatusCode(getVariableWorkflowResult(multiInputWorkflow, startResponse.instanceId, acceptMimeType = "text/csv"))
+    restartedResult.body must include ("configVal1,configVal2")
+    readAndDeleteOutputCsv() mustBe Seq(s"${targetProp(1)},${targetProp(2)}", "myDataVal1,myDataVal2")
+  }
+
+  it should "read a legacy upload as ZIP archive if its file name ends with '.zip'" in {
+    val zipContent = zipArchive(Seq(
+      "a.csv" -> s"$sourceProperty1,$sourceProperty2\nzipValA1,zipValA2\n",
+      "b.csv" -> s"$sourceProperty1,$sourceProperty2\nzipValB1,zipValB2\n"
+    ))
+    val response = checkResponseExactStatusCode(executeVariableWorkflowMultipart(inputOutputWorkflow,
+      Seq(FilePart("hello", "inputs.zip", Some("text/csv"), Source.single(ByteString(zipContent))))))
+    response.body must include ("zipValA1,zipValA2")
+    response.body must include ("zipValB1,zipValB2")
+  }
+
+  it should "reject a multipart request without input file for a workflow with a replaceable input" in {
+    checkResponseExactStatusCode(executeVariableWorkflowMultipart(inputOutputWorkflow, Seq(DataPart(configPartName, "{}"))), BAD_REQUEST)
   }
 
   it should "remove temp files on GC" in {
@@ -736,6 +985,46 @@ class SimpleVariableWorkflowApiTest extends AnyFlatSpec with BeforeAndAfterAll
     request.post(Source(
       FilePart("hello", "shouldNotMatter.txt", Option(contentType), FileIO.fromPath(file.toPath)) :: Nil
     ))
+  }
+
+  private def executeVariableWorkflowMultipart(workflowId: String,
+                                               parts: Seq[MultipartFormData.Part[Source[ByteString, _]]],
+                                               acceptMimeType: String = "text/csv",
+                                               additionalQueryParameters: Map[String, String] = Map.empty): Future[WSResponse] = {
+    val path = controllers.workflowApi.routes.WorkflowApi.variableWorkflowResultPost(projectId, workflowId).url
+    val request = client.url(s"$baseUrl$path")
+      .addHttpHeaders(ACCEPT -> acceptMimeType)
+      .addQueryStringParameters(additionalQueryParameters.toSeq: _*)
+    val body: Source[MultipartFormData.Part[Source[ByteString, _]], NotUsed] = Source(parts.toList)
+    request.post(body)
+  }
+
+  private def uploadPart(name: String, fileName: String, content: String, contentType: Option[String]): FilePart[Source[ByteString, _]] = {
+    FilePart(name, fileName, contentType, Source.single(ByteString(content, StandardCharsets.UTF_8)))
+  }
+
+  private def zipArchive(entries: Seq[(String, String)]): Array[Byte] = {
+    val bytes = new ByteArrayOutputStream()
+    val zip = new ZipOutputStream(bytes)
+    try {
+      for ((name, content) <- entries) {
+        zip.putNextEntry(new ZipEntry(name))
+        zip.write(content.getBytes(StandardCharsets.UTF_8))
+        zip.closeEntry()
+      }
+    } finally {
+      zip.close()
+    }
+    bytes.toByteArray
+  }
+
+  private def readAndDeleteOutputCsv(): Seq[String] = {
+    val outputCsvResource = project.resources.get(outputCsv)
+    try {
+      outputCsvResource.loadAsString().split("[\\r\\n]+").toSeq
+    } finally {
+      outputCsvResource.delete()
+    }
   }
 
   override def afterAll(): Unit = {

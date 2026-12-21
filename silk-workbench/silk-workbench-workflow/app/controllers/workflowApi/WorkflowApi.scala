@@ -208,8 +208,7 @@ class WorkflowApi @Inject()() extends InjectedController with ControllerUtilsTra
       ),
       new Content(
         mediaType = "multipart/form-data",
-        schema = new Schema(`type` = "object", description = "The first uploaded file is used as the input of the replaceable input dataset. Its content type determines the input format, " +
-          "e.g. application/octet-stream for a binary file dataset or application/x-plugin-<PLUGIN_ID> for another file-based dataset plugin.")
+        schema = new Schema(`type` = "object", description = WorkflowApiDoc.variableWorkflowMultipartDescription)
       ),
       new Content(
         mediaType = "application/json",
@@ -360,8 +359,7 @@ class WorkflowApi @Inject()() extends InjectedController with ControllerUtilsTra
       ),
       new Content(
         mediaType = "multipart/form-data",
-        schema = new Schema(`type` = "object", description = "The first uploaded file is used as the input of the replaceable input dataset. Its content type determines the input format, " +
-          "e.g. application/octet-stream for a binary file dataset or application/x-plugin-<PLUGIN_ID> for another file-based dataset plugin.")
+        schema = new Schema(`type` = "object", description = WorkflowApiDoc.variableWorkflowMultipartDescription)
       ),
       new Content(
         mediaType = "application/json",
