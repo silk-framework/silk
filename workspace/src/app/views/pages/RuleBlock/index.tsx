@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useParams } from "react-router";
+import { useProjectTaskParams } from "../../../hooks/useProjectTaskParams";
 import { Section, Spacing, WorkspaceContent, WorkspaceMain, WorkspaceSide } from "@eccenca/gui-elements";
 import { DATA_TYPES } from "../../../constants";
 import Metadata from "../../shared/Metadata";
@@ -9,12 +9,11 @@ import { usePageHeader } from "../../shared/PageHeader/PageHeader";
 import { ArtefactManagementOptions } from "../../shared/ActionsMenu/ArtefactManagementOptions";
 import NotFound from "../NotFound";
 import { TaskActivityOverview } from "../../shared/TaskActivityOverview/TaskActivityOverview";
-import { ProjectTaskParams } from "../../shared/typings";
 import { DeprecatedPluginsWidget } from "../Project/DeprecatedPlugins/DeprecatedPluginsWidget";
 import { ProjectForbiddenNotification } from "../../shared/ProjectForbiddenNotification";
 
 export default function RuleBlockPage() {
-    const { taskId, projectId } = useParams<ProjectTaskParams>();
+    const { taskId, projectId } = useProjectTaskParams();
     const [notFound, setNotFound] = useState(false);
     const [forbidden, setForbidden] = useState(false);
 

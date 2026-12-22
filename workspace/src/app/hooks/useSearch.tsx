@@ -3,7 +3,8 @@ import React from "react";
 
 interface SearchHandlerReturnType {
     isSearching: boolean;
-    setQuery: (textQuery: string) => void;
+    /** Changes the query as user input does, searching once the delay has passed. */
+    changeQuery: (textQuery: string) => void;
     query: string;
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
     onClear: () => void;
@@ -23,60 +24,75 @@ export const useSearch = ({
 }): SearchHandlerReturnType => {
     const [query, setQuery] = React.useState<string>(searchQuery);
     const [isSearching, setIsSearching] = React.useState<boolean>(false);
-    const searchState = React.useRef<{ currentQueryString: string; finishedQuery: string | undefined }>({
+    const searchState = React.useRef<{ currentQueryString: string; finishedQuery: string }>({
         currentQueryString: searchQuery,
-        finishedQuery: undefined,
+        finishedQuery: searchQuery,
     });
 
+    const currentOnSearch = React.useRef(onSearch);
+    currentOnSearch.current = onSearch;
+
+    // A given query, e.g. from the URL, is searched by the page itself
     React.useEffect(() => {
+        searchState.current.currentQueryString = searchQuery;
+        searchState.current.finishedQuery = searchQuery;
         setQuery(searchQuery);
     }, [searchQuery]);
 
-    const debouncedSearch = React.useCallback(
-        debounce(async (query) => {
-            setIsSearching(true);
-            try {
-                await onSearch(query);
-            } catch (err) {
-            } finally {
-                setIsSearching(false);
-                searchState.current.finishedQuery = query;
-            }
-        }, delay),
-        []
+    const debouncedSearch = React.useMemo(
+        () =>
+            debounce(async (query) => {
+                setIsSearching(true);
+                try {
+                    await currentOnSearch.current(query);
+                } catch (err) {
+                } finally {
+                    setIsSearching(false);
+                    searchState.current.finishedQuery = query;
+                }
+            }, delay),
+        [delay],
+    );
+
+    React.useEffect(() => () => debouncedSearch.cancel(), [debouncedSearch]);
+
+    /** Searches right away, replacing a pending search. */
+    const searchNow = React.useCallback(
+        (query: string) => {
+            debouncedSearch.cancel();
+            searchState.current.currentQueryString = query;
+            searchState.current.finishedQuery = query;
+            currentOnSearch.current(query);
+        },
+        [debouncedSearch],
     );
 
     const searchPending = React.useCallback(() => {
         return searchState.current.currentQueryString !== searchState.current.finishedQuery;
     }, []);
 
-    React.useEffect(() => {
-        let shouldCancel = false;
+    const changeQuery = React.useCallback(
+        (textQuery: string) => {
+            searchState.current.currentQueryString = textQuery;
+            setQuery(textQuery);
+            debouncedSearch(textQuery);
+        },
+        [debouncedSearch],
+    );
 
-        if (!shouldCancel && query) {
-            debouncedSearch(query);
-        }
-
-        return () => {
-            shouldCancel = true;
-        };
-    }, [query]);
-
-    const onChange = React.useCallback((e) => {
-        const inputValue = e.target.value;
-        searchState.current.currentQueryString = inputValue;
-        setQuery(inputValue);
-        !inputValue.length && debouncedSearch("");
-    }, []);
+    const onChange = React.useCallback(
+        (e: React.ChangeEvent<HTMLInputElement>) => changeQuery(e.target.value),
+        [changeQuery],
+    );
 
     const onClear = React.useCallback(() => {
         setQuery("");
-        onSearch("");
-    }, []);
+        searchNow("");
+    }, [searchNow]);
 
     const onEnter = React.useCallback(() => {
-        onSearch(query);
-    }, [query]);
+        searchNow(query);
+    }, [query, searchNow]);
 
-    return { isSearching, setQuery, query, onChange, onClear, onEnter, searchPending };
+    return { isSearching, changeQuery, query, onChange, onClear, onEnter, searchPending };
 };

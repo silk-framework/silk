@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router";
 import React from "react";
 import RootMappingRule from "../../../src/app/views/pages/MappingEditor/HierarchicalMapping/containers/RootMappingRule";
 import { getByText, render } from "@testing-library/react";
@@ -50,7 +51,7 @@ const selectors = {
     URI_PATTERN: ".ecc-silk-mapping__rulesobject__title-uripattern",
 };
 
-const getWrapper = (args = props) => render(<RootMappingRule {...args} />);
+const getWrapper = (args = props) => render(<MemoryRouter><RootMappingRule {...args} /></MemoryRouter>);
 
 describe("RootMappingRule Component", () => {
     describe("on component mounted, ", () => {

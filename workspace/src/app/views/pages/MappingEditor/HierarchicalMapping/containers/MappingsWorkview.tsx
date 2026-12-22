@@ -270,14 +270,12 @@ const MappingsWorkview = ({
                     parentId={ruleData.id}
                     ruleData={{ type: MAPPING_RULE_TYPE_OBJECT }}
                     onAddNewRule={handleAddNewRule}
-                    viewActions={viewActions}
                 />
             ) : (
                 <ValueMappingRuleForm
                     parentId={ruleData.id}
                     onAddNewRule={handleAddNewRule}
                     openMappingEditor={openMappingEditor}
-                    viewActions={viewActions}
                 />
             )}
         </div>
@@ -342,7 +340,6 @@ const MappingsWorkview = ({
                 openMappingEditor={openMappingEditor}
                 loading={loading}
                 startFullScreen={startFullScreen}
-                viewActions={viewActions}
             />
         ) : null;
 
@@ -370,7 +367,6 @@ const MappingsWorkview = ({
                     onClickedRemove={onClickedRemove}
                     openMappingEditor={openMappingEditor}
                     startFullScreen={startFullScreen}
-                    viewActions={viewActions}
                 />
                 {listSuggestions || <div className={ClassNames.Blueprint.elevationClass(1)}>{listMappings}</div>}
                 {createRuleForm}

@@ -6,6 +6,7 @@ import { commonSel } from "@ducks/common";
 import { IUploaderOptions } from "../../FileUploader/FileSelectionMenu";
 import { useTranslation } from "react-i18next";
 import { UppyFile } from "@uppy/core";
+import { useCurrentProjectTask } from "../../../../hooks/useCurrentProjectTask";
 
 export interface IFileUploadModalProps {
     isOpen: boolean;
@@ -21,7 +22,7 @@ export function FileUploadModal({ isOpen, onDiscard, uploaderOptions = {} }: IFi
     const [uploadedFiles, setUploadedFiles] = useState<UppyFile[]>([]);
     const [isUploading, setIsUploading] = React.useState<boolean>(false);
 
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
     const [t] = useTranslation();
 
     useDebugValue(!projectId ? "Project ID not provided and upload url is not valid" : "");

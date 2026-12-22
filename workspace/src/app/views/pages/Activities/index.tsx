@@ -24,9 +24,8 @@ import utils from "./ActivitiesUtils";
 import useErrorHandler from "../../../hooks/useErrorHandler";
 import { commonOp } from "@ducks/common";
 import { workspaceOp, workspaceSel } from "@ducks/workspace";
-import { routerSel } from "@ducks/router";
 import ActivityList from "./ActivityList";
-import { useHistory, useParams } from "react-router";
+import { useLocation, useParams } from "react-router";
 import { SERVE_PATH } from "../../../constants/path";
 import { ProjectTaskParams } from "views/shared/typings";
 import { previewSlice } from "@ducks/workspace/previewSlice";
@@ -36,11 +35,9 @@ import { GlobalTableContext } from "../../../GlobalContextsWrapper";
 const Activities = () => {
     const dispatch = useDispatch<AppDispatch>();
     const { registerError } = useErrorHandler();
-    const history = useHistory();
     const error = useSelector(workspaceSel.errorSelector);
-    const path = useSelector(routerSel.pathnameSelector);
+    const { pathname: path, search: qs } = useLocation();
     const { textQuery } = useSelector(workspaceSel.appliedFiltersSelector);
-    const qs = useSelector(routerSel.routerSearchSelector);
     const pagination = useSelector(workspaceSel.paginationSelector);
     const sorters = useSelector(workspaceSel.sortersSelector);
     const { clearSearchResults } = previewSlice.actions;
@@ -73,7 +70,7 @@ const Activities = () => {
         breadcrumbs,
     });
 
-    const { projectId } = useParams<Partial<ProjectTaskParams>>();
+    const { projectId } = useParams<keyof ProjectTaskParams>();
 
     React.useEffect(() => {
         if (projectId)
@@ -103,34 +100,41 @@ const Activities = () => {
      */
     React.useEffect(() => {
         dispatch(commonOp.fetchAvailableDTypesAsync(projectId as string));
-    }, []);
+    }, [dispatch, projectId]);
 
     React.useEffect(() => {
         // Reset the filters, due to redirecting
         dispatch(workspaceOp.resetFilters());
-    }, [location.pathname]);
+    }, [path]);
 
     const tableSettings = globalTableSettings["activities"];
 
     React.useEffect(() => {
+        const listRequest = new AbortController();
         if (path.endsWith("activities")) {
             batch(() => {
                 // Setup the filters from query string
                 dispatch(workspaceOp.setupFiltersFromQs(qs));
-
-                projectId && dispatch(commonOp.setProjectId(projectId));
-                // Fetch the list of projects
-                dispatch(workspaceOp.fetchListAsync(tableSettings, utils.searchActivities));
+                dispatch(
+                    workspaceOp.fetchListAsync({
+                        projectId,
+                        table: "activities",
+                        tableSettings,
+                        fetcher: utils.searchActivities,
+                        signal: listRequest.signal,
+                    }),
+                );
             });
         }
         return () => {
+            listRequest.abort();
             dispatch(clearSearchResults());
         };
-    }, [pagination.current, tableSettings.sortBy, tableSettings.sortOrder, tableSettings.pageSize, qs]);
+    }, [pagination.current, tableSettings.sortBy, tableSettings.sortOrder, tableSettings.pageSize, qs, projectId]);
 
     /** handle search */
     const handleSearch = (textQuery: string) => {
-        dispatch(workspaceOp.applyFiltersOp({ textQuery, limit: pagination.limit, project: projectId }));
+        dispatch(workspaceOp.applyFiltersOp({ textQuery }));
     };
 
     return error.status === 404 ? (
@@ -150,6 +154,7 @@ const Activities = () => {
                                     <div style={{ display: "flex", alignItems: "center" }}>
                                         <div style={{ width: "100%" }}>
                                             <SearchBar
+                                                key={projectId}
                                                 focusOnCreation
                                                 textQuery={effectiveSearchQuery}
                                                 sorters={sorters}
@@ -160,7 +165,7 @@ const Activities = () => {
                                         <IconButton
                                             name="item-reload"
                                             text="Reload activities"
-                                            onClick={() => history.go(0)}
+                                            onClick={() => window.location.reload()}
                                         />
                                     </div>
                                 </GridColumn>

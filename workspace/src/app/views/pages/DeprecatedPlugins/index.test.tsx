@@ -15,7 +15,7 @@ jest.mock("../../../hooks/useErrorHandler", () => ({
 jest.mock("../../../views/shared/PageHeader/PageHeader", () => ({ usePageHeader: () => ({ pageHeader: null }) }));
 jest.mock("./DeprecatedPluginsSidebar", () => ({ DeprecatedPluginsSidebar: () => null }));
 jest.mock("./DeprecatedPluginsList", () => ({ DeprecatedPluginsList: () => null }));
-jest.mock("react-router", () => ({ useHistory: () => ({ replace: jest.fn() }), useLocation: () => ({ search: "" }) }));
+jest.mock("react-router", () => ({ useNavigate: () => jest.fn(), useLocation: () => ({ search: "" }) }));
 jest.mock("react-i18next", () => ({ useTranslation: () => [(key: string) => key] }));
 
 const ContextState = () => {

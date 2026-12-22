@@ -18,7 +18,7 @@ import useHotKey from "../../HotKeyHandler/HotKeyHandler";
 import { RuleEditorUiContext } from "../contexts/RuleEditorUiContext";
 import { RuleEditorEvaluationContext, RuleEditorEvaluationContextProps } from "../contexts/RuleEditorEvaluationContext";
 import { EvaluationActivityControl } from "./evaluation/EvaluationActivityControl";
-import { Prompt } from "react-router";
+import { useUnsavedChanges } from "../../../../UnsavedChanges";
 import { RuleValidationError } from "../RuleEditor.typings";
 import { DEFAULT_NODE_HEIGHT, DEFAULT_NODE_WIDTH } from "../model/RuleEditorModel.utils";
 import { ReactFlowHotkeyContext } from "@eccenca/gui-elements";
@@ -55,13 +55,9 @@ export const RuleEditorToolbar = () => {
         enabled: !ruleEditorUiContext.modalShown && !hotKeysDisabled,
     });
 
-    // Warn of unsaved changes
+    useUnsavedChanges(modelContext.unsavedChanges);
+
     React.useEffect(() => {
-        if (modelContext.unsavedChanges) {
-            window.onbeforeunload = () => true;
-        } else {
-            window.onbeforeunload = null;
-        }
         const parentWindow = window.parent as Window & {
             setLinkingEditorUnsavedChanges?: (hasUnsavedChanges: boolean) => any;
         };
@@ -100,12 +96,6 @@ export const RuleEditorToolbar = () => {
     const toggleEvaluation = (show: boolean) => {
         ruleEvaluationContext.toggleEvaluationResults(show);
         setEvaluationShown(show);
-    };
-
-    // Show 'unsaved changes' prompt when navigating away via React routing
-    const routingPrompt = (/*location: H.Location, action: H.Action*/): string | boolean => {
-        // At the moment it will complain on any kind of routing change
-        return modelContext.unsavedChanges ? (t("taskViews.ruleEditor.warnings.unsavedChanges") as string) : true;
     };
 
     const ruleValidationError: RuleValidationError | undefined = ruleEvaluationContext.ruleValidationError
@@ -169,7 +159,6 @@ export const RuleEditorToolbar = () => {
                 />
             ) : null}
             <Toolbar data-test-id={"workflow-editor-header"} noWrap>
-                <Prompt when={modelContext.unsavedChanges} message={routingPrompt} />
                 <ToolbarSection>
                     <IconButton
                         data-test-id={"rule-editor-undo-btn"}

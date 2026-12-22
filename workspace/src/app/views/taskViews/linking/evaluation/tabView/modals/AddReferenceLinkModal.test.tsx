@@ -32,15 +32,13 @@ it("changes the reference link type with the keyboard", async () => {
         expect(combobox.querySelector("button")).toBeNull();
     };
     expectExposedValue("Confirmed");
-    await act(async () => {
-        combobox.focus();
-        await user.keyboard("{Enter}");
-    });
-    await act(async () => user.keyboard("{ArrowDown}"));
+    act(() => combobox.focus());
+    await user.keyboard("{Enter}");
+    await user.keyboard("{ArrowDown}");
     expect(document.getElementById(combobox.getAttribute("aria-activedescendant")!)).toEqual(
         screen.getByRole("option", { name: "Declined" }),
     );
-    await act(async () => user.keyboard("{Enter}"));
+    await user.keyboard("{Enter}");
     await waitFor(() => expectExposedValue("Declined"));
     expect(combobox).toHaveAccessibleName("Type");
     await waitFor(() => expect(combobox).toHaveFocus());

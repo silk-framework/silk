@@ -286,11 +286,7 @@ export default function SearchItem({
                                     onClick={(e) => {
                                         e.preventDefault();
                                         e.stopPropagation();
-                                        dispatch(
-                                            routerOp.goToPage(
-                                                `projects/${item.id}/activities?page=1&limit=25&sortBy=recentlyUpdated&sortOrder=ASC`,
-                                            ),
-                                        );
+                                        dispatch(routerOp.goToPage(`projects/${item.id}/activities`));
                                     }}
                                 />
                                 <MenuItem

@@ -1,10 +1,5 @@
-import { ActionReducerMapBuilder, createAction, createSlice, PayloadAction, WritableDraft } from "@reduxjs/toolkit";
+import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { initialCommonState } from "./initialState";
-import { LOCATION_CHANGE } from "connected-react-router";
-import appRoutes from "../../../appRoutes";
-import { matchPath } from "react-router";
-import { getFullRoutePath } from "../../../utils/routerUtils";
-import { getHistory } from "../../configureStore";
 import {
     IPluginOverview,
     IAvailableDataType,
@@ -13,43 +8,7 @@ import {
     IInitFrontend,
     IProjectTaskUpdatePayload,
     IArtefactModal,
-    ICommonState,
 } from "@ducks/common/typings";
-
-/**
- * @override connect-react-router location change action
- * set projectId and taskId on location change
- */
-const getExtraReducers = (builder: ActionReducerMapBuilder<WritableDraft<ICommonState>>) => {
-    const routerChange = createAction(LOCATION_CHANGE);
-    builder.addCase(routerChange.toString(), (state) => {
-        const { location } = getHistory();
-        const updatedState = {
-            ...state,
-        };
-
-        let match;
-        for (let route of appRoutes) {
-            match = matchPath<{ taskId?: string; projectId?: string }>(location.pathname, {
-                path: getFullRoutePath(route.path),
-                exact: true,
-            });
-
-            if (match) {
-                updatedState.currentProjectId = match.params.projectId || null;
-                updatedState.currentTaskId = match.params.taskId || null;
-                break;
-            }
-        }
-
-        if (!match) {
-            updatedState.currentTaskId = undefined;
-            updatedState.currentProjectId = undefined;
-        }
-
-        return updatedState;
-    });
-};
 
 export const commonSlice = createSlice({
     name: "common",
@@ -84,14 +43,6 @@ export const commonSlice = createSlice({
         updateAvailableDTypes: (state, action: PayloadAction<{ fieldName: string; modifier: IAvailableDataType }>) => {
             const { fieldName, modifier } = action.payload;
             state.availableDataTypes[fieldName] = modifier;
-        },
-
-        setProjectId: (state, action: PayloadAction<string>) => {
-            state.currentProjectId = action.payload;
-        },
-
-        setTaskId: (state, action: PayloadAction<string>) => {
-            state.currentTaskId = action.payload;
         },
 
         setError: (state, action: PayloadAction<any>) => {
@@ -181,5 +132,4 @@ export const commonSlice = createSlice({
             state.artefactModal.info = action.payload;
         },
     },
-    extraReducers: (builder) => getExtraReducers(builder),
 });

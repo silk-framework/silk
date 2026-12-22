@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import PrefixesDialog from "./PrefixesDialog";
-import { useSelector } from "react-redux";
 import { IPrefixDefinition, IDetailedProjectPrefixes } from "@ducks/workspace/typings";
 import Loading from "../../../shared/Loading";
 
@@ -18,10 +17,10 @@ import {
     OverviewItemList,
 } from "@eccenca/gui-elements";
 import { useTranslation } from "react-i18next";
-import { commonSel } from "@ducks/common";
 import useHotKey from "../../../../views/shared/HotKeyHandler/HotKeyHandler";
 import { requestDetailedProjectPrefixes } from "@ducks/workspace/requests";
 import useErrorHandler from "../../../../hooks/useErrorHandler";
+import { useCurrentProjectTask } from "../../../../hooks/useCurrentProjectTask";
 
 const VISIBLE_COUNT = 5;
 
@@ -62,7 +61,7 @@ export const ProjectNamespacePrefixManagementWidget = () => {
     const [prefixLists, setPrefixLists] = useState<IPrefixLists>(emptyPrefixLists);
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [isOpen, setIsOpen] = useState<boolean>(false);
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
     const { registerErrorI18N } = useErrorHandler();
     const visiblePrefixes = prefixLists.effectivePrefixes.slice(0, VISIBLE_COUNT);
 

@@ -5,6 +5,8 @@ import "@testing-library/jest-dom";
 
 import { SidebarSearchField } from "./SidebarSearchField";
 
+jest.mock("react-i18next", () => ({ useTranslation: () => [(key: string) => key] }));
+
 describe("SidebarSearchField", () => {
     it("links the focused search input to its visible suggestion listbox", async () => {
         render(

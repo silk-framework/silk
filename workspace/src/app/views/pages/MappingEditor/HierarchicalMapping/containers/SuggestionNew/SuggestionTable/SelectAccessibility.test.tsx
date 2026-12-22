@@ -33,7 +33,7 @@ it("announces the selected target property for its source and names its search i
     renderWithTranslations(<TargetList targets={[target]} onChange={jest.fn()} elementLabel="Source A" />);
 
     const selectButton = screen.getByRole("button", { name: "Target property for Source A, Target A selected" });
-    await act(async () => user.tab());
+    await user.tab();
     expect(selectButton).toHaveFocus();
     await act(async () => fireEvent.click(selectButton));
     expect(screen.getByRole("combobox", { name: "Search target properties" })).toBeInTheDocument();
@@ -97,15 +97,15 @@ it("navigates and selects a mapping type with the keyboard", async () => {
     };
     renderWithTranslations(<ControlledTypesList />);
 
-    await act(async () => user.tab());
+    await user.tab();
     const combobox = screen.getByRole("combobox", { name: "Mapping type for Source A" });
     expect(combobox).toHaveFocus();
-    await act(async () => user.keyboard("{Enter}"));
-    await act(async () => user.keyboard("{ArrowDown}"));
+    await user.keyboard("{Enter}");
+    await user.keyboard("{ArrowDown}");
     expect(document.getElementById(combobox.getAttribute("aria-activedescendant")!)).toEqual(
         screen.getByRole("option", { name: "object" }),
     );
-    await act(async () => user.keyboard("{Enter}"));
+    await user.keyboard("{Enter}");
     expect(onChange).toHaveBeenCalledWith("object");
     expect(combobox).toHaveAccessibleName("Mapping type for Source A");
     expect(combobox).toHaveTextContent(/^object$/);
@@ -138,10 +138,10 @@ it("connects the prefix label and current value to the custom trigger", async ()
         expect(selectButton).toHaveTextContent(value);
     };
     expectLabelAndValue("urn:example");
-    await act(async () => user.click(selectButton));
+    await user.click(selectButton);
     const input = screen.getByRole("combobox", { name: "Search prefixes" });
     await waitFor(() => expect(input).toHaveFocus());
-    await act(async () => user.click(screen.getByRole("option", { name: /urn:other/ })));
+    await user.click(screen.getByRole("option", { name: /urn:other/ }));
     await waitFor(() => expect(selectButton).toHaveFocus());
     expectLabelAndValue("urn:other");
 });
@@ -181,15 +181,15 @@ it.each(["target", "prefix", "single source"])("connects the active %s to a real
             </SuggestionListContext.Provider>
         ),
     );
-    await act(async () => user.tab());
-    await act(async () => user.keyboard("{Enter}"));
+    await user.tab();
+    await user.keyboard("{Enter}");
     const combobox = screen.getByRole("combobox");
     const option = document.getElementById(combobox.getAttribute("aria-activedescendant")!);
     expect(option).not.toBeNull();
     expect(option).toHaveAttribute("role", "option");
     expect(screen.getAllByRole("option")).toContain(option);
     if (kind !== "single source") {
-        await act(async () => user.keyboard("{ArrowDown}"));
+        await user.keyboard("{ArrowDown}");
         const nextOption = document.getElementById(combobox.getAttribute("aria-activedescendant")!);
         expect(nextOption).not.toBe(option);
         expect(nextOption).toHaveAttribute("role", "option");
@@ -200,11 +200,11 @@ it.each(["target", "prefix", "single source"])("connects the active %s to a real
 it("connects a custom prefix to the search combobox", async () => {
     const user = userEvent.setup();
     renderWithTranslations(<PrefixList prefixes={[]} selectedPrefix="" onChange={jest.fn()} />);
-    await act(async () => user.tab());
-    await act(async () => user.keyboard("{Enter}"));
+    await user.tab();
+    await user.keyboard("{Enter}");
     const input = screen.getByRole("combobox", { name: "Search prefixes" });
-    await act(async () => user.type(input, "urn:custom"));
-    await act(async () => user.keyboard("{ArrowDown}"));
+    await user.type(input, "urn:custom");
+    await user.keyboard("{ArrowDown}");
     const option = screen.getByRole("option", { name: 'Create "urn:custom"' });
     expect(document.getElementById(input.getAttribute("aria-activedescendant")!)).toBe(option);
 });
@@ -222,23 +222,23 @@ it("opens on the selected mapping type and resets uncommitted navigation when re
         expect(option).toHaveAttribute("aria-selected", "true");
         expect(option).toHaveClass("bp6-active");
     };
-    await act(async () => user.tab());
-    await act(async () => user.keyboard("{Enter}"));
+    await user.tab();
+    await user.keyboard("{Enter}");
     expectActiveType("object");
-    await act(async () => user.keyboard("{ArrowUp}"));
+    await user.keyboard("{ArrowUp}");
     expectActiveType("value");
-    await act(async () => user.keyboard("{Escape}"));
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(combobox).toHaveFocus());
-    await act(async () => user.keyboard("{Enter}"));
+    await user.keyboard("{Enter}");
     expectActiveType("object");
     expect(onChange).not.toHaveBeenCalled();
-    await act(async () => user.keyboard("{Escape}"));
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(combobox).toHaveFocus());
     rerender(
         <I18nextProvider i18n={i18n}>
             <TypesList selected="value" onChange={onChange} elementLabel="Source A" />
         </I18nextProvider>,
     );
-    await act(async () => user.keyboard("{Enter}"));
+    await user.keyboard("{Enter}");
     expectActiveType("value");
 });

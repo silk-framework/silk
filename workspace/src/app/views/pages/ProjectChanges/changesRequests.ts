@@ -152,5 +152,6 @@ export interface IChangeSearchResult extends Omit<ISearchListResponse, "results"
 export const searchChanges = (
     projectId: string,
     payload: ISearchListRequest,
+    signal?: AbortSignal,
 ): Promise<FetchResponse<IChangeSearchResult>> =>
-    fetch({ url: projectApi(`/${projectId}/changes/search`), method: "post", body: payload });
+    fetch({ url: projectApi(`/${projectId}/changes/search`), method: "post", body: payload, signal });

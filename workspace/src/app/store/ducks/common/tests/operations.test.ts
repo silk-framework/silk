@@ -10,6 +10,31 @@ describe("commonOps", () => {
         window.history.replaceState({}, "", "/");
     });
 
+    test.each(["success", "failure"])(
+        "ignores a late workspace filter %s after loading project filters",
+        async (outcome) => {
+            let finishWorkspaceRequest!: () => void;
+            const workspaceResponse = new Promise<void>((resolve) => {
+                finishWorkspaceRequest = resolve;
+            }).then(() => {
+                if (outcome === "failure") throw new Error("Workspace request failed");
+                return { label: "Workspace types", values: [] };
+            });
+            jest.spyOn(requests, "requestSearchConfig")
+                .mockReturnValueOnce(workspaceResponse)
+                .mockResolvedValueOnce({ label: "Project types", values: [] });
+            const store = configureStore({ reducer: commonSlice.reducer });
+
+            const workspaceRequest = store.dispatch(commonOps.fetchAvailableDTypesAsync());
+            await store.dispatch(commonOps.fetchAvailableDTypesAsync("project"));
+            finishWorkspaceRequest();
+            await workspaceRequest;
+
+            expect(store.getState().availableDataTypes.type.label).toBe("Project types");
+            expect(store.getState().error).toEqual({});
+        },
+    );
+
     test("honors the URL language in a fresh private session", async () => {
         localStorage.clear();
         window.history.replaceState({}, "", "/?lng=fr");

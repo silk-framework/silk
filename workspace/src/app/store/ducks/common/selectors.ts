@@ -9,11 +9,7 @@ const searchStringSelector = createSelector([commonSelector], (common) => common
 
 const availableDTypesSelector = createSelector([commonSelector], (common) => common.availableDataTypes);
 
-const currentProjectIdSelector = createSelector([commonSelector], (common) => common.currentProjectId);
-
 const localeSelector = createSelector([commonSelector], (common) => common.locale);
-
-const currentTaskIdSelector = createSelector([commonSelector], (common) => common.currentTaskId);
 
 const initialSettingsSelector = createSelector([commonSelector], (common) => common.initialSettings);
 
@@ -31,8 +27,6 @@ const commonSelectors = {
     artefactModalSelector,
     initialSettingsSelector,
     taskPluginOverviewsSelector,
-    currentTaskIdSelector,
-    currentProjectIdSelector,
     exportTypesSelector,
     localeSelector,
     notificationMenuSelector,

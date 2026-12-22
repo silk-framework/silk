@@ -24,7 +24,6 @@ import EmptyList from "./EmptyList";
 import { Spinner } from "@eccenca/gui-elements";
 import silkRestApi from "../../../api/silkRestApi";
 import useErrorHandler from "../../../../../../hooks/useErrorHandler";
-import { IViewActions } from "../../../../../../views/plugins/PluginRegistry";
 import dndkitUtils from "../../../../../../utils/dndkitUtils";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 
@@ -45,7 +44,6 @@ interface MappingsListProps {
     startFullScreen: boolean;
     // Executes when one of the create mapping options are clicked. The type specifies the type of mapping.
     onMappingCreate?: (mappingSkeleton: { type: "direct" | "object" }) => any;
-    viewActions: IViewActions;
 }
 
 const nop = () => {};
@@ -67,7 +65,6 @@ const MappingsList = ({
     onMappingCreate = nop,
     openMappingEditor,
     startFullScreen = false,
-    viewActions,
 }: MappingsListProps) => {
     const [items, setItems] = useState<any[]>(rulesToList(rules, parentRuleId || currentRuleId));
     const [reorderingRequestPending, setReorderingRequestPending] = useState(false);
@@ -169,7 +166,6 @@ const MappingsList = ({
                                         openMappingEditor={openMappingEditor}
                                         mapRuleLoading={loading}
                                         startFullScreen={startFullScreen}
-                                        viewActions={viewActions}
                                     />
                                 ))}
                             </OverviewItemList>

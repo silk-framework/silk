@@ -1,24 +1,29 @@
 import React from "react";
 import { workspaceOp } from "@ducks/workspace";
-import { batch, useDispatch, useSelector } from "react-redux";
+import { batch, useDispatch } from "react-redux";
 import { Mousetrap } from "../../../views/shared/HotKeyHandler/HotKeyHandler";
 import { SERVE_PATH } from "../../../constants/path";
 import { routerOp } from "@ducks/router";
-import { commonOp, commonSel } from "@ducks/common";
+import { commonOp } from "@ducks/common";
 import { DATA_TYPES } from "../../../constants";
 import { uppercaseFirstChar } from "../../../utils/transformers";
 import { useTranslation } from "react-i18next";
-import { absoluteProjectPath } from "../../../utils/routerUtils";
+import { getFullRoutePath } from "../../../utils/routerUtils";
 import { AppDispatch } from "store/configureStore";
 import { ModalContext } from "@eccenca/gui-elements/src/components/Dialog/ModalContext";
+import { useLocation } from "react-router";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 
 export const useKeyboardHeaderShortcuts = () => {
     const dispatch = useDispatch<AppDispatch>();
     const [t] = useTranslation();
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
+    const { projectId } = useCurrentProjectTask();
     const modalContext = React.useContext(ModalContext);
+    const { pathname } = useLocation();
     const currentProjectId = React.useRef<string | undefined>(undefined);
     currentProjectId.current = projectId;
+    const currentPathname = React.useRef(pathname);
+    currentPathname.current = pathname;
 
     const focusOnSearchBar = React.useCallback(() => {
         const searchbar = document.querySelector("[data-test-id='search-bar']") as HTMLInputElement;
@@ -40,21 +45,20 @@ export const useKeyboardHeaderShortcuts = () => {
         [],
     );
 
-    const handlePageNavigation = React.useCallback((filter: string) => {
-        batch(() => {
-            if (currentProjectId.current && filter !== "project") {
-                dispatch(routerOp.goToPage(absoluteProjectPath(currentProjectId.current)));
-            } else if (currentProjectId.current && filter === "project") {
-                dispatch(routerOp.goToPage(SERVE_PATH));
-            }
-
-            dispatch(
-                workspaceOp.applyFiltersOp({
-                    itemType: filter,
-                }),
-            );
-            dispatch(workspaceOp.changePageOp(1));
-        });
+    /** Lists the items of a type: of the current project, or the projects of the workspace. */
+    const handlePageNavigation = React.useCallback((itemType: string) => {
+        const projectId = currentProjectId.current;
+        const listPath =
+            projectId && (itemType === "project" ? SERVE_PATH : getFullRoutePath(`/projects/${projectId}`));
+        if (listPath && listPath !== currentPathname.current) {
+            // The list page takes its filters from the URL
+            dispatch(routerOp.goToPage(`${listPath}?${new URLSearchParams({ itemType })}`));
+        } else {
+            batch(() => {
+                dispatch(workspaceOp.applyFiltersOp({ itemType }));
+                dispatch(workspaceOp.changePageOp(1));
+            });
+        }
         focusOnSearchBar();
         return false;
     }, []);
@@ -96,11 +100,7 @@ export const useKeyboardHeaderShortcuts = () => {
             {
                 hotKey: "g a",
                 handler: onOffHandler(() => {
-                    dispatch(
-                        routerOp.goToPage(
-                            `${SERVE_PATH}/activities?page=1&limit=25&sortBy=recentlyUpdated&sortOrder=ASC`,
-                        ),
-                    );
+                    dispatch(routerOp.goToPage(`${SERVE_PATH}/activities`));
                     focusOnSearchBar();
                     return false;
                 }),

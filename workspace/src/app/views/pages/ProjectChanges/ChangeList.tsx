@@ -1,4 +1,5 @@
 import React from "react";
+import { tablePageSize } from "../../../hooks/useStoreGlobalTableSettings";
 import { useTranslation } from "react-i18next";
 import { batch, useDispatch, useSelector } from "react-redux";
 import {
@@ -85,18 +86,6 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
     // Until the page has taken the store over, its results are another page's items
     const entries = ready ? results : NO_ENTRIES;
     const isLoading = useSelector(workspaceSel.isLoadingSelector);
-    // The store empties its results while it fetches: the rows of the last answer stay until the next arrives
-    const lastEntries = React.useRef<IChangeEntry[]>(NO_ENTRIES);
-    React.useEffect(() => {
-        if (!isLoading) {
-            lastEntries.current = entries;
-        }
-    }, [isLoading, entries]);
-    const shown = isLoading ? lastEntries.current : entries;
-    const requestConversationMetadata = React.useContext(RequestChangeConversationsContext);
-    React.useEffect(() => {
-        requestConversationMetadata(shown.flatMap((entry) => (entry.conversationId ? [entry.conversationId] : [])));
-    }, [shown, requestConversationMetadata]);
     const error = useSelector(workspaceSel.errorSelector);
     const pagination = useSelector(workspaceSel.paginationSelector);
     const appliedFilters = useSelector(workspaceSel.appliedFiltersSelector);
@@ -110,6 +99,22 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
             ? tableSettings.sortBy
             : undefined;
     const { sortOrder, pageSize } = tableSettings;
+    // The store empties its results while it fetches. A reload of the same search, e.g. after a revert, keeps the rows of
+    // its last answer until the next arrives; a new query, facet, sort or page shows none of the previous rows.
+    const searchKey = JSON.stringify([appliedFilters, appliedFacets, pagination.current, sortBy, sortOrder, pageSize]);
+    const lastAnswer = React.useRef({ searchKey, entries: NO_ENTRIES });
+    const wasLoading = React.useRef(isLoading);
+    React.useEffect(() => {
+        if (!isLoading && (wasLoading.current || lastAnswer.current.searchKey === searchKey)) {
+            lastAnswer.current = { searchKey, entries };
+        }
+        wasLoading.current = isLoading;
+    }, [isLoading, entries, searchKey]);
+    const shown = isLoading && lastAnswer.current.searchKey === searchKey ? lastAnswer.current.entries : entries;
+    const requestConversationMetadata = React.useContext(RequestChangeConversationsContext);
+    React.useEffect(() => {
+        requestConversationMetadata(shown.flatMap((entry) => (entry.conversationId ? [entry.conversationId] : [])));
+    }, [shown, requestConversationMetadata]);
     const [journal, setJournal] = React.useState<IJournalNumbers>({ latestSeq: 0, unreviewed: 0 });
     const [revertEntry, setRevertEntry] = React.useState<IChangeEntry | undefined>(undefined);
     // The entry the pointer is on: its related entries on the page are highlighted with it
@@ -133,10 +138,10 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
 
     /** Answers the store's search with the journal's page, keeping the numbers that come with it. */
     const fetcher = React.useCallback(
-        async (payload: ISearchListRequest, signal: AbortSignal): Promise<FetchResponse<ISearchListResponse>> => {
+        async (payload: ISearchListRequest, signal?: AbortSignal): Promise<FetchResponse<ISearchListResponse>> => {
             try {
-                const response = await searchChanges(projectId, payload);
-                if (!signal.aborted) {
+                const response = await searchChanges(projectId, payload, signal);
+                if (!signal?.aborted) {
                     setJournal({ latestSeq: response.data.latestSeq, unreviewed: response.data.unreviewed });
                 }
                 // The entries take the place of the search items in the store
@@ -155,12 +160,13 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
         const controller = new AbortController();
         searchRequest.current = controller;
         return dispatch(
-            workspaceOp.fetchListAsync(
-                { sortBy, sortOrder, pageSize },
-                (payload) => fetcher(payload, controller.signal),
-                undefined,
-                controller.signal,
-            ),
+            workspaceOp.fetchListAsync({
+                projectId,
+                table: "changes",
+                tableSettings: { sortBy, sortOrder, pageSize },
+                fetcher,
+                signal: controller.signal,
+            }),
         );
     };
 
@@ -169,18 +175,7 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
         if (ready) {
             loadChanges();
         }
-    }, [
-        ready,
-        fetcher,
-        pagination.current,
-        pagination.limit,
-        appliedFilters,
-        appliedFacets,
-        sortBy,
-        sortOrder,
-        pageSize,
-        refreshKey,
-    ]);
+    }, [ready, fetcher, pagination.current, appliedFilters, appliedFacets, sortBy, sortOrder, pageSize, refreshKey]);
 
     // Asked again whenever the page changes; an answer that a later request has overtaken is dropped
     React.useEffect(() => {
@@ -335,11 +330,8 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
         setRevertAllSummary(revertAllSummaryText(results));
     };
 
-    const handlePaginationOnChange = (page: number, pageSize: number) => {
-        batch(() => {
-            dispatch(workspaceOp.changeLimitOp(pageSize));
-            dispatch(workspaceOp.changePageOp(page));
-        });
+    const handlePaginationOnChange = (page: number) => {
+        dispatch(workspaceOp.changePageOp(page));
     };
 
     const related = hoveredSeq != null ? relatedSeqs(shown, hoveredSeq) : new Set<number>();
@@ -440,6 +432,7 @@ const ChangeList = ({ projectId, ready = true, refreshKey = 0 }: IProps) => {
                     <Spacing size="small" />
                     <Pagination
                         pagination={pagination}
+                        pageSize={tablePageSize("changes", tableSettings)}
                         pageSizes={PAGE_SIZES}
                         onChangeSelect={handlePaginationOnChange}
                     />

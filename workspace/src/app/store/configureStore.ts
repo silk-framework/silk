@@ -1,7 +1,6 @@
 import rootReducer from "./reducers";
-import { configureStore } from "@reduxjs/toolkit";
-import { createBrowserHistory } from "history";
-import { routerMiddleware } from "connected-react-router";
+import { configureStore, Middleware } from "@reduxjs/toolkit";
+import { WorkbenchNavigation } from "@ducks/router/navigation";
 import { createLogger } from "redux-logger";
 import monitorReducerEnhancer from "./enhancers/monitorPerformanceEnhancer";
 import storeDevEnhancer from "./enhancers/reduxDevEnhancer";
@@ -9,14 +8,12 @@ import React from "react";
 import { isDevelopment } from "../constants/path";
 
 let store;
-let history = createBrowserHistory();
 
 export const getStore = () => store;
-export const getHistory = () => history;
 
-export default function configStore(options: any = {}) {
+export default function configStore(options: any, navigation: WorkbenchNavigation) {
     const enhancers: any[] = [];
-    const middleware = [routerMiddleware(getHistory())];
+    const middleware: Middleware[] = [];
     if (isDevelopment) {
         const { enableStoreDevUtils, monitorPerformance, logReduxActions, logUselessRenders } = options;
         // Enable redux development actions, e.g. reset store
@@ -53,8 +50,9 @@ export default function configStore(options: any = {}) {
     }
 
     store = configureStore({
-        reducer: rootReducer(getHistory()),
-        middleware: (getDefaultMiddleware) => getDefaultMiddleware({ serializableCheck: false }).concat(middleware),
+        reducer: rootReducer,
+        middleware: (getDefaultMiddleware) =>
+            getDefaultMiddleware({ serializableCheck: false, thunk: { extraArgument: navigation } }).concat(middleware),
         devTools: isDevelopment,
         enhancers: (defaultEnhancers) => defaultEnhancers().concat(enhancers),
     });

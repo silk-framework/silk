@@ -17,8 +17,9 @@ import {
     WorkspaceSide,
 } from "@eccenca/gui-elements";
 import { workspaceOp, workspaceSel } from "@ducks/workspace";
-import { routerSel } from "@ducks/router";
-import { commonOp, commonSel } from "@ducks/common";
+import { commonOp } from "@ducks/common";
+import { useLocation } from "react-router";
+import { useCurrentProjectTask } from "../../../hooks/useCurrentProjectTask";
 import Metadata from "../../shared/Metadata";
 import SearchList from "../../shared/SearchList";
 import Loading from "../../shared/Loading";
@@ -55,8 +56,8 @@ const Project = () => {
     const sorters = useSelector(workspaceSel.sortersSelector);
     const error = useSelector(workspaceSel.errorSelector);
     const data = useSelector(workspaceSel.resultsSelector);
-    const projectId = useSelector(commonSel.currentProjectIdSelector);
-    const qs = useSelector(routerSel.routerSearchSelector);
+    const { projectId } = useCurrentProjectTask();
+    const { pathname, search: qs } = useLocation();
     const { clearSearchResults } = previewSlice.actions;
     const [t] = useTranslation();
     const { clearErrors } = useErrorHandler();
@@ -87,23 +88,31 @@ const Project = () => {
      * Get available Datatypes
      */
     useEffect(() => {
-        dispatch(commonOp.fetchAvailableDTypesAsync(projectId));
-    }, []);
+        if (projectId) {
+            const request = new AbortController();
+            dispatch(commonOp.fetchAvailableDTypesAsync(projectId, request.signal));
+            return () => request.abort();
+        }
+    }, [dispatch, projectId]);
 
     useEffect(() => {
         // Reset the filters, due to redirecting
         dispatch(workspaceOp.resetFilters());
-    }, [window.location.pathname]);
+    }, [pathname]);
 
     const tableSettings = globalTableSettings["workbench"];
 
     useEffect(() => {
+        const listRequest = new AbortController();
         // Setup the filters from query string
         dispatch(workspaceOp.setupFiltersFromQs(qs));
 
         // Fetch the list of projects
-        dispatch(workspaceOp.fetchListAsync(tableSettings));
+        dispatch(
+            workspaceOp.fetchListAsync({ projectId, table: "workbench", tableSettings, signal: listRequest.signal }),
+        );
         return () => {
+            listRequest.abort();
             dispatch(clearSearchResults());
         };
     }, [qs, projectId, tableSettings.sortBy, tableSettings.sortOrder, tableSettings.pageSize]);
@@ -152,6 +161,7 @@ const Project = () => {
                                 </GridColumn>
                                 <GridColumn>
                                     <SearchBar
+                                        key={projectId}
                                         textQuery={effectiveSearchQuery}
                                         sorters={sorters}
                                         onSearch={handleSearch}

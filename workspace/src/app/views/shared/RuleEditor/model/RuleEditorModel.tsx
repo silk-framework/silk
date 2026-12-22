@@ -311,11 +311,6 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
     };
 
     React.useEffect(() => {
-        const unSavedChangesFunc = ruleEditorContext.viewActions?.unsavedChanges;
-        unSavedChangesFunc && unSavedChangesFunc(unsavedChanges);
-    }, [unsavedChanges]);
-
-    React.useEffect(() => {
         // Reset model on ID changes
         setSaveWarningMessages([]);
         pendingViewportSetup.current = undefined;

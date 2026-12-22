@@ -28,7 +28,7 @@ import EventEmitter from "../../../utils/EventEmitter";
 import { wasTouched } from "../../../utils/wasTouched";
 import { newValueIsIRI } from "../../../utils/newValueIsIRI";
 import TargetCardinality from "../../../components/TargetCardinality";
-import { IViewActions } from "../../../../../../../views/plugins/PluginRegistry";
+import { useUnsavedChanges } from "../../../../../../../UnsavedChanges";
 import { GlobalMappingEditorContext } from "../../../../contexts/GlobalMappingEditorContext";
 import { MAPPING_ROOT_RULE_ID } from "../../../HierarchicalMapping";
 import { RuleParameterType } from "../../../../../../taskViews/transform/transform.types";
@@ -110,8 +110,6 @@ interface IProps {
     onCancelEdit?: () => any;
     // Called when the rule editor for a specific rule should be opened
     openMappingEditor: (ruleDefinition: RuleParameterType) => void;
-    // The view context the rule form is opened in
-    viewActions: IViewActions;
     /** do not use Card around content */
     noCardWrapper?: boolean;
 }
@@ -122,6 +120,8 @@ export function ValueRuleForm(props: IProps) {
     const { elementRef, scrollIntoView } = useScrollIntoView<HTMLDivElement>();
     const [loading, setLoading] = useState<boolean>(false);
     const [changed, setChanged] = useState(false);
+    const [unsavedChanges, setUnsavedChanges] = useState(false);
+    useUnsavedChanges(unsavedChanges);
     const [type, setType] = useState(MAPPING_RULE_TYPE_DIRECT);
     const [valueType, setValueType] = useState<IValueType>({
         nodeType: "StringValueType",
@@ -211,15 +211,11 @@ export function ValueRuleForm(props: IProps) {
         }
     };
 
-    const toggleTabViewDirtyState = React.useCallback((status: boolean) => {
-        props.viewActions.unsavedChanges && props.viewActions.unsavedChanges(status);
-    }, []);
-
     const handleConfirm = (event) => {
         event.stopPropagation();
         event.persist();
         saveRule(true);
-        toggleTabViewDirtyState(false);
+        setUnsavedChanges(false);
     };
 
     const saveRule = (reload: boolean, onSuccess?: (ruleId?: string) => any) => {
@@ -315,7 +311,7 @@ export function ValueRuleForm(props: IProps) {
         const touched = wasTouched(initialValues, currValues);
         const id = _.get(props, "id", 0);
 
-        toggleTabViewDirtyState(Object.keys(initialValues).length ? touched : true);
+        setUnsavedChanges(Object.keys(initialValues).length ? touched : true);
 
         const eventId = `${id}_${touched}`;
         if (id !== 0 && eventId !== lastEmittedEvent.current) {
@@ -335,7 +331,7 @@ export function ValueRuleForm(props: IProps) {
         const id = _.get(props, "id", 0);
         EventEmitter.emit(MESSAGES.RULE_VIEW.UNCHANGED, { id });
         EventEmitter.emit(MESSAGES.RULE_VIEW.CLOSE, { id });
-        toggleTabViewDirtyState(false);
+        setUnsavedChanges(false);
         props.onCancelEdit?.();
     };
 

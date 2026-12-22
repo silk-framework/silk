@@ -40,7 +40,7 @@ import TargetTypeMultiAutoComplete from "../../../components/TargetTypeMultiAuto
 import silkApi from "../../../../api/silkRestApi";
 import { IUriPattern } from "../../../../api/types";
 import { UriPatternSelectionModal } from "./UriPatternSelectionModal";
-import { IViewActions } from "../../../../../../../views/plugins/PluginRegistry";
+import { useUnsavedChanges } from "../../../../../../../UnsavedChanges";
 import { defaultUriPattern } from "./ObjectRule.utils";
 import { GlobalMappingEditorContext } from "../../../../contexts/GlobalMappingEditorContext";
 import { EntityRelationshipSelection } from "../../../components/EntityRelationshipSelection";
@@ -53,7 +53,6 @@ interface IProps {
     // Called when the edit mode got cancelled
     onCancelEdit?: () => any;
     ruleData: object;
-    viewActions: IViewActions;
     /** do not use Card around content */
     noCardWrapper?: boolean;
 }
@@ -69,6 +68,8 @@ export const ObjectRuleForm = (props: IProps) => {
     const { elementRef, scrollIntoView } = useScrollIntoView<HTMLDivElement>();
     const [loading, setLoading] = useState(false);
     const [changed, setChanged] = useState(false);
+    const [unsavedChanges, setUnsavedChanges] = useState(false);
+    useUnsavedChanges(unsavedChanges);
     const [allowConfirm, setAllowConfirm] = useState(false);
     const create = !props.id;
     // get a deep copy of origin data for modification
@@ -118,10 +119,6 @@ export const ObjectRuleForm = (props: IProps) => {
             EventEmitter.emit(MESSAGES.RULE_VIEW.CHANGE, { id: 0 });
         }
     }, [props.id, scrollIntoView]);
-
-    const toggleTabViewDirtyState = React.useCallback((status: boolean) => {
-        props.viewActions.unsavedChanges && props.viewActions.unsavedChanges(status);
-    }, []);
 
     const uriValue = (uri: string) => {
         if (!uri) {
@@ -187,7 +184,7 @@ export const ObjectRuleForm = (props: IProps) => {
     const handleConfirm = (event) => {
         event.stopPropagation();
         event.persist();
-        toggleTabViewDirtyState(false);
+        setUnsavedChanges(false);
         const uriPattern = trimValue(modifiedValues().pattern);
         setLoading(true);
         createMappingAsync(
@@ -236,7 +233,7 @@ export const ObjectRuleForm = (props: IProps) => {
 
         const changed = create || wasTouched(ruleData, newModifiedValues);
 
-        toggleTabViewDirtyState(Object.keys(initialValues).length ? changed : true);
+        setUnsavedChanges(Object.keys(initialValues).length ? changed : true);
 
         const eventId = `${id}_${changed}`;
         if (id && eventId !== lastEmittedEvent.current) {
@@ -269,7 +266,7 @@ export const ObjectRuleForm = (props: IProps) => {
         const { id = 0 } = props;
         EventEmitter.emit(MESSAGES.RULE_VIEW.UNCHANGED, { id });
         EventEmitter.emit(MESSAGES.RULE_VIEW.CLOSE, { id });
-        toggleTabViewDirtyState(false);
+        setUnsavedChanges(false);
         props.onCancelEdit?.();
     };
 

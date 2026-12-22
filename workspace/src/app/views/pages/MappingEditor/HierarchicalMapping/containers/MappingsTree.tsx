@@ -20,7 +20,7 @@ import { MAPPING_RULE_TYPE_ROOT } from "../utils/constants";
 import { getApiDetails, getHierarchyAsync, getRuleAsync } from "../store";
 import EventEmitter from "../utils/EventEmitter";
 import { MAPPING_RULE_TYPE_OBJECT, MESSAGES } from "../utils/constants";
-import { getHistory } from "../../../../../store/configureStore";
+import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
 interface MappingTreeProps {
@@ -55,6 +55,7 @@ const MappingsTreeNew: React.FC<MappingTreeProps> = ({
     const [treeNodes, setTreeNodes] = React.useState<TreeNodeInfo[]>([]);
     const [data, setData] = React.useState();
     const [t] = useTranslation();
+    const navigate = useNavigate();
     const nodeExpansionState = React.useRef<Map<string, boolean>>(new Map());
 
     React.useEffect(() => {
@@ -154,10 +155,7 @@ const MappingsTreeNew: React.FC<MappingTreeProps> = ({
                         data-test-id={`ecc-silk-mapping__treenav__button-${id}`}
                         onClick={() => {
                             if (!startFullScreen && trackRuleInUrl) {
-                                const history = getHistory();
-                                history.replace({
-                                    search: `?${new URLSearchParams({ ruleId: id })}`,
-                                });
+                                void navigate({ search: `?${new URLSearchParams({ ruleId: id })}` }, { replace: true });
                             }
                             handleRuleNavigation({ newRuleId: id, parentId: undefined });
                         }}
@@ -217,7 +215,7 @@ const MappingsTreeNew: React.FC<MappingTreeProps> = ({
             tree.isExpanded = isExpanded;
             return tree;
         },
-        [currentRuleId, ruleValidation],
+        [currentRuleId, ruleValidation, navigate],
     );
 
     const getRuleById = (searchId) => {

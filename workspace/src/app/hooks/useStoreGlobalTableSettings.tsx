@@ -1,8 +1,10 @@
 import { SortModifierType } from "@ducks/workspace/typings";
 import React from "react";
 
+const DEFAULT_PAGE_SIZE = 10;
+
 const defaultConfig: GlobalTableBaseConfig = {
-    pageSize: 10,
+    pageSize: DEFAULT_PAGE_SIZE,
     sortBy: "",
     sortOrder: "ASC",
 };
@@ -32,6 +34,10 @@ const LOCAL_STORAGE_KEYS = {
 };
 
 export type GlobalTableTypes = "workbench" | "files" | "activities" | "changes";
+
+/** The page size of a table, falling back to the table's default for settings stored without one. */
+export const tablePageSize = (table: GlobalTableTypes, settings: GlobalTableBaseConfig | undefined): number =>
+    settings?.pageSize ?? defaultGlobalTableSettings[table].pageSize ?? DEFAULT_PAGE_SIZE;
 
 interface GlobalTableSettingFunctions {
     /** Set the table settings for a specific global table. Specify table explicitly, else it will be derived from the path if possible. */
