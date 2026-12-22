@@ -15,7 +15,7 @@ export default function App({ router }: { router: ReturnType<typeof createBrowse
     }, [dispatch]);
     return (
         <GlobalContextsWrapper>
-            <RouterProvider router={router} />
+            <RouterProvider router={router} useTransitions={false} />
         </GlobalContextsWrapper>
     );
 }
