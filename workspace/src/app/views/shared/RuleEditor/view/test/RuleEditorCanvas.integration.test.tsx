@@ -153,6 +153,8 @@ describe("Rule editor integration with React Flow v12", () => {
         } else {
             Reflect.deleteProperty(window, "DOMMatrixReadOnly");
         }
+        // Not implemented by jsdom, only set by some tests
+        Reflect.deleteProperty(document, "elementFromPoint");
         jest.restoreAllMocks();
     });
 
@@ -332,6 +334,67 @@ describe("Rule editor integration with React Flow v12", () => {
 
         dropOnCanvas(container, operator);
         expect(positions()).toHaveLength(4);
+    });
+
+    it("adapts the node height to the number of inputs", async () => {
+        const inputs = Array.from({ length: 9 }, (_, index) => (index === 0 ? "source" : `source${index}`));
+        const { getNode } = await setup({
+            initialRuleOperatorNodes: [
+                ...inputs.map((nodeId) => ruleTestHelper.createRuleOperatorNode({ nodeId })),
+                ruleTestHelper.createRuleOperatorNode({
+                    nodeId: "target",
+                    inputs,
+                    portSpecification: { type: "count", minInputPorts: 1 },
+                    dimension: { width: 300 },
+                }),
+            ],
+        });
+        const minHeight = (nodeId: string) =>
+            getNode(nodeId)!.querySelector<HTMLElement>(".eccgui-graphviz__node")!.style.minHeight;
+
+        // also contains the free port
+        expect(minHeight("target")).toBe("150px");
+        expect(minHeight("source")).toBe("15px");
+    });
+
+    it("keeps the validation of a port after the dragged connection has left it", async () => {
+        const { getNode } = await setup({
+            validateConnection: () => true,
+            initialRuleOperatorNodes: [
+                ruleTestHelper.createRuleOperatorNode({ nodeId: "source" }),
+                ruleTestHelper.createRuleOperatorNode({
+                    nodeId: "target",
+                    inputs: ["source"],
+                    portSpecification: { type: "count", minInputPorts: 1 },
+                }),
+            ],
+        });
+        const handle = (nodeId: string, side: string) =>
+            getNode(nodeId)!.querySelector<HTMLElement>(`.react-flow__handle-${side}`)!;
+        const targetPort = handle("target", "left");
+        const elementBelowPointer = jest.fn((): Element | null => null);
+        document.elementFromPoint = elementBelowPointer;
+        // far away from all ports, so that only the element below the pointer counts
+        const movePointer = (element: Element | null, clientX: number) => {
+            elementBelowPointer.mockReturnValue(element);
+            fireEvent.mouseMove(document, { clientX, clientY: 5000 });
+        };
+
+        fireEvent.mouseDown(handle("source", "right"), { button: 0, clientX: 4000, clientY: 5000 });
+        movePointer(null, 4100);
+        fireEvent.mouseEnter(getNode("target")!);
+        expect(targetPort).toHaveAttribute("data-connection-validity", "valid");
+        expect(handle("target", "right")).toHaveAttribute("data-connection-validity", "invalid");
+
+        movePointer(targetPort, 4200);
+        expect(targetPort).toHaveClass("connectingto");
+        movePointer(null, 4300);
+        expect(targetPort).not.toHaveClass("connectingto");
+        expect(targetPort).toHaveAttribute("data-connection-validity", "valid");
+
+        fireEvent.mouseLeave(getNode("target")!);
+        expect(targetPort).not.toHaveAttribute("data-connection-validity");
+        fireEvent.mouseUp(document, { clientX: 4300, clientY: 5000 });
     });
 
     it("fits the calculated layout when rule nodes have no saved positions", async () => {

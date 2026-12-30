@@ -157,6 +157,8 @@ function createOperatorNode(
         label: node.label,
         minimalShape: "none",
         handles,
+        // The node height always follows the number of ports
+        adaptHeightForHandleMinCount: 1,
         iconName: node.icon,
         businessData: {
             originalRuleOperatorNode: node,

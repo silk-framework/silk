@@ -18,10 +18,13 @@ import React, { MouseEvent as ReactMouseEvent } from "react";
 import {
     GridColumn,
     HandleDefaultProps,
+    HandleInsertionContext,
+    HandleInsertionRequest,
     MiniMap,
     ReactFlowExtended,
     ReactFlowHotkeyContext,
     ReactFlowVersions,
+    useHandleInsertion,
 } from "@eccenca/gui-elements";
 import { SelectionMenu } from "./ruleNode/SelectionMenu";
 import { RuleEditorModelContext } from "../contexts/RuleEditorModelContext";
@@ -241,11 +244,21 @@ export const RuleEditorCanvas = () => {
         );
     };
 
+    const getInsertPositions = ({ nodeId, fromNodeId }: HandleInsertionRequest) =>
+        editingDisabled
+            ? []
+            : modelContext.insertPositions(fromNodeId, nodeId, connectionGesture.current.reconnectingEdge);
+    // A drop on an insert position is only handled in onConnectEnd, all other callbacks must ignore it
+    const { store: handleInsertionStore, getInsertionDrop } = useHandleInsertion({ getInsertPositions });
+
     const onConnectStart = (_event: MouseEvent | TouchEvent, start: OnConnectStartParams) => {
         connectionGesture.current.start = start;
     };
 
     const onConnect = (connection: Connection) => {
+        if (getInsertionDrop()) {
+            return;
+        }
         if (!editingDisabled && connection.targetHandle && canConnect(connection)) {
             modelContext.executeModelEditOperation.startChangeTransaction();
             modelContext.executeModelEditOperation.addEdge(
@@ -257,6 +270,9 @@ export const RuleEditorCanvas = () => {
     };
 
     const onReconnect = (edge: Edge, connection: Connection) => {
+        if (getInsertionDrop()) {
+            return;
+        }
         if (!editingDisabled && connection.targetHandle && canConnect(connection)) {
             modelContext.executeModelEditOperation.startChangeTransaction();
             modelContext.executeModelEditOperation.reconnectEdge(
@@ -285,6 +301,21 @@ export const RuleEditorCanvas = () => {
 
     const onConnectEnd = (event: MouseEvent | TouchEvent, connection: FinalConnectionState) => {
         const { start, reconnectingEdge } = connectionGesture.current;
+        const insertionDrop = getInsertionDrop();
+        if (insertionDrop) {
+            if (!editingDisabled && insertionDrop.type === "insert" && start?.nodeId) {
+                modelContext.executeModelEditOperation.startChangeTransaction();
+                modelContext.executeModelEditOperation.insertEdge(
+                    start.nodeId,
+                    insertionDrop.nodeId,
+                    insertionDrop.position,
+                    reconnectingEdge,
+                );
+            }
+            // Also prevents that onReconnectEnd changes the moved edge
+            finishConnection();
+            return;
+        }
         if (reconnectingEdge) {
             // v12 also emits onConnectEnd for reconnections.
             return;
@@ -361,20 +392,18 @@ export const RuleEditorCanvas = () => {
             });
     };
 
-    const VALID_HANDLE = "valid-handle";
-    const INVALID_HANDLE = "invalid-handle";
+    // Styled by gui-elements. Not a class, because React Flow resets the classes when the dragged connection enters or leaves a port.
+    const CONNECTION_VALIDITY = "data-connection-validity";
 
     /** Connection validation. */
     const resetEdgeValidation = (element: Element) => {
-        element.classList.remove(VALID_HANDLE, INVALID_HANDLE);
+        element.removeAttribute(CONNECTION_VALIDITY);
     };
     const setValidEdge = (element: Element) => {
-        resetEdgeValidation(element);
-        element.classList.add(VALID_HANDLE);
+        element.setAttribute(CONNECTION_VALIDITY, "valid");
     };
     const setInvalidEdge = (element: Element) => {
-        resetEdgeValidation(element);
-        element.classList.add(INVALID_HANDLE);
+        element.setAttribute(CONNECTION_VALIDITY, "invalid");
     };
     // Signal to the user which of the rule editor nodes handles are valid or invalid
     const enableNodeInputValidation = (node: RuleEditorNode) => {
@@ -540,92 +569,94 @@ export const RuleEditorCanvas = () => {
     return (
         <GridColumn>
             {modelContext.notification}
-            <ReactFlowExtended
-                id={modelContext.canvasId}
-                data-test-id="ruleEditor-react-flow-canvas"
-                configuration="linking"
-                flowVersion={ReactFlowVersions.V12}
-                ref={ruleEditorUiContext.reactFlowWrapper}
-                nodes={nodes}
-                edges={edges}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onInit={modelContext.setReactFlowInstance}
-                onEdgeClick={onEdgeClick}
-                onEdgeContextMenu={onEdgeContextMenu}
-                onBeforeDelete={canDeleteSelection}
-                onDelete={({ nodes, edges }) =>
-                    deleteSelection(
-                        nodes.map(({ id }) => id),
-                        edges.map(({ id }) => id),
-                    )
-                }
-                isValidConnection={canConnect}
-                onConnectStart={editingDisabled ? undefined : onConnectStart}
-                onConnect={editingDisabled ? undefined : onConnect}
-                onConnectEnd={onConnectEnd}
-                onReconnectStart={(_event, edge) => {
-                    connectionGesture.current.reconnectingEdge = edge;
-                }}
-                onReconnect={editingDisabled ? undefined : onReconnect}
-                onReconnectEnd={onReconnectEnd}
-                onNodeDragStart={() => {
-                    dragSession.current = { generation: modelContext.initializationGeneration };
-                }}
-                onNodeDragStop={onNodeDragStop}
-                onKeyDownCapture={(event) => {
-                    // React Flow also marks keyboard position changes with dragging=false.
-                    if (activeDrag() && event.key.startsWith("Arrow") && !isEditableTarget(event.target)) {
-                        event.preventDefault();
-                        event.stopPropagation();
+            <HandleInsertionContext.Provider value={handleInsertionStore}>
+                <ReactFlowExtended
+                    id={modelContext.canvasId}
+                    data-test-id="ruleEditor-react-flow-canvas"
+                    configuration="linking"
+                    flowVersion={ReactFlowVersions.V12}
+                    ref={ruleEditorUiContext.reactFlowWrapper}
+                    nodes={nodes}
+                    edges={edges}
+                    onNodesChange={onNodesChange}
+                    onEdgesChange={onEdgesChange}
+                    onInit={modelContext.setReactFlowInstance}
+                    onEdgeClick={onEdgeClick}
+                    onEdgeContextMenu={onEdgeContextMenu}
+                    onBeforeDelete={canDeleteSelection}
+                    onDelete={({ nodes, edges }) =>
+                        deleteSelection(
+                            nodes.map(({ id }) => id),
+                            edges.map(({ id }) => id),
+                        )
                     }
-                }}
-                onNodeMouseEnter={onNodeMouseEnter}
-                onNodeMouseLeave={onNodeMouseLeave}
-                onNodeContextMenu={onNodeContextMenu}
-                onSelectionContextMenu={onSelectionContextMenu}
-                onDrop={onDrop}
-                onDragOver={onDragOver}
-                connectionLineType={ConnectionLineType.Step}
-                snapGrid={snapGrid}
-                snapToGrid
-                zoomOnDoubleClick={false}
-                minZoom={ruleEditorUiContext.zoomRange?.[0]}
-                maxZoom={ruleEditorUiContext.zoomRange?.[1] ?? 1.25}
-                nodesDraggable={!editingDisabled}
-                nodesConnectable={!editingDisabled}
-                edgesReconnectable={!editingDisabled}
-                elementsSelectable={!editingDisabled}
-                nodesFocusable={!editingDisabled}
-                edgesFocusable={!editingDisabled}
-                disableKeyboardA11y={!!disableHotkeys}
-                selectionKeyCode={disableHotkeys ? null : "Shift"}
-                multiSelectionKeyCode={disableHotkeys ? null : "Alt"}
-                deleteKeyCode={disableHotkeys ? null : "Backspace"}
-                connectOnClick={false}
-                autoPanOnConnect
-                autoPanOnNodeDrag
-                proOptions={{ hideAttribution: true }}
-                dropzoneFor={["application/reactflow"]}
-            >
-                {!ruleEditorUiContext.hideMinimap && (
-                    <MiniMap
-                        flowVersion={ReactFlowVersions.V12}
-                        enableNavigation
-                        onClick={(_event, position) => {
-                            const instance = modelContext.reactFlowInstance;
-                            if (instance) {
-                                void instance.setCenter(position.x, position.y, { zoom: instance.getZoom() });
-                            }
-                        }}
+                    isValidConnection={canConnect}
+                    onConnectStart={editingDisabled ? undefined : onConnectStart}
+                    onConnect={editingDisabled ? undefined : onConnect}
+                    onConnectEnd={onConnectEnd}
+                    onReconnectStart={(_event, edge) => {
+                        connectionGesture.current.reconnectingEdge = edge;
+                    }}
+                    onReconnect={editingDisabled ? undefined : onReconnect}
+                    onReconnectEnd={onReconnectEnd}
+                    onNodeDragStart={() => {
+                        dragSession.current = { generation: modelContext.initializationGeneration };
+                    }}
+                    onNodeDragStop={onNodeDragStop}
+                    onKeyDownCapture={(event) => {
+                        // React Flow also marks keyboard position changes with dragging=false.
+                        if (activeDrag() && event.key.startsWith("Arrow") && !isEditableTarget(event.target)) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                        }
+                    }}
+                    onNodeMouseEnter={onNodeMouseEnter}
+                    onNodeMouseLeave={onNodeMouseLeave}
+                    onNodeContextMenu={onNodeContextMenu}
+                    onSelectionContextMenu={onSelectionContextMenu}
+                    onDrop={onDrop}
+                    onDragOver={onDragOver}
+                    connectionLineType={ConnectionLineType.Step}
+                    snapGrid={snapGrid}
+                    snapToGrid
+                    zoomOnDoubleClick={false}
+                    minZoom={ruleEditorUiContext.zoomRange?.[0]}
+                    maxZoom={ruleEditorUiContext.zoomRange?.[1] ?? 1.25}
+                    nodesDraggable={!editingDisabled}
+                    nodesConnectable={!editingDisabled}
+                    edgesReconnectable={!editingDisabled}
+                    elementsSelectable={!editingDisabled}
+                    nodesFocusable={!editingDisabled}
+                    edgesFocusable={!editingDisabled}
+                    disableKeyboardA11y={!!disableHotkeys}
+                    selectionKeyCode={disableHotkeys ? null : "Shift"}
+                    multiSelectionKeyCode={disableHotkeys ? null : "Alt"}
+                    deleteKeyCode={disableHotkeys ? null : "Backspace"}
+                    connectOnClick={false}
+                    autoPanOnConnect
+                    autoPanOnNodeDrag
+                    proOptions={{ hideAttribution: true }}
+                    dropzoneFor={["application/reactflow"]}
+                >
+                    {!ruleEditorUiContext.hideMinimap && (
+                        <MiniMap
+                            flowVersion={ReactFlowVersions.V12}
+                            enableNavigation
+                            onClick={(_event, position) => {
+                                const instance = modelContext.reactFlowInstance;
+                                if (instance) {
+                                    void instance.setCenter(position.x, position.y, { zoom: instance.getZoom() });
+                                }
+                            }}
+                        />
+                    )}
+                    <Controls
+                        showInteractive={!!modelContext.setIsReadOnly}
+                        onInteractiveChange={(isInteractive) => modelContext.setIsReadOnly?.(!isInteractive)}
                     />
-                )}
-                <Controls
-                    showInteractive={!!modelContext.setIsReadOnly}
-                    onInteractiveChange={(isInteractive) => modelContext.setIsReadOnly?.(!isInteractive)}
-                />
-                <Background variant={BackgroundVariant.Lines} gap={16} />
-            </ReactFlowExtended>
+                    <Background variant={BackgroundVariant.Lines} gap={16} />
+                </ReactFlowExtended>
+            </HandleInsertionContext.Provider>
             {contextMenu}
         </GridColumn>
     );
