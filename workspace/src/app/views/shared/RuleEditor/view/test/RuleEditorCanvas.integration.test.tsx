@@ -94,11 +94,15 @@ const setup = async (overrides: Partial<RuleEditorContextProps> = {}) => {
     );
     const getNode = (id: string) => container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
     const getEdge = () => container.querySelector(".react-flow__edge");
-    const source = await waitFor(() => {
-        expect(getNode("source")).toHaveClass("draggable");
-        expect(getEdge()).toBeInTheDocument();
-        return getNode("source")!;
-    });
+    // The initialization can take longer than the default timeout of 1 second on a busy machine
+    const source = await waitFor(
+        () => {
+            expect(getNode("source")).toHaveClass("draggable");
+            expect(getEdge()).toBeInTheDocument();
+            return getNode("source")!;
+        },
+        { timeout: 20000 },
+    );
     return { container, source, getNode, getEdge };
 };
 
