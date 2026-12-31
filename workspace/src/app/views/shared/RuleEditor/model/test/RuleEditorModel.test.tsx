@@ -8,7 +8,7 @@ import {
     renderWrapper,
 } from "../../../../../../../test/integration/TestHelper";
 import { RuleEditorModelContext, RuleEditorModelContextProps } from "../../contexts/RuleEditorModelContext";
-import { ReactFlowProvider, useReactFlow, XYPosition } from "@xyflow/react";
+import { Edge, ReactFlowProvider, useReactFlow, XYPosition } from "@xyflow/react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useSelector } from "react-redux";
 import errorSelector from "@ducks/error/selectors";
@@ -38,6 +38,7 @@ import { LINKING_NODE_TYPES } from "@eccenca/gui-elements/src/cmem/react-flow/co
 import { CLASSPREFIX, nodeDefaultUtils, StickyNote } from "@eccenca/gui-elements";
 import type { RuleBlockPort } from "../../../../taskViews/ruleBlock/ruleBlock.types";
 import ruleBlockPasteUtils from "../../../../taskViews/ruleBlock/ruleBlockPaste.utils";
+import ruleUtils from "../../../../taskViews/shared/rules/rule.utils";
 import ruleTestHelper from "../../../../taskViews/shared/rules/tests/ruleTestHelper";
 import { RuleEditorToolbar } from "../../view/RuleEditorToolbar";
 
@@ -2132,6 +2133,146 @@ describe("Rule editor model", () => {
         };
 
         checkUndoAndRedo(checkBeforeEdit, checkAfterEdit);
+    });
+
+    describe("inserting an input", () => {
+        const setupInputs = async (options: RuleEditorModelOptions = {}) => {
+            await ruleEditorModel({
+                initialRuleNodes: [
+                    ...["A", "B", "C", "D", "E"].map((nodeId) => node({ nodeId })),
+                    node({ nodeId: "target", inputs: ["A", "B", "C"] }),
+                    node({ nodeId: "other", inputs: ["D"] }),
+                    node({ nodeId: "gap", inputs: [undefined, undefined] }),
+                ],
+                ...options,
+            });
+        };
+        const inputs = (nodeId: string) => {
+            const { edges } = currentContext();
+            return modelUtils
+                .inputHandles(nodeById(nodeId))
+                .map(
+                    ({ id }) =>
+                        edges
+                            .filter((edge) => edge.target === nodeId && edge.targetHandle === id)
+                            .map((edge) => edge.source)
+                            .join("+") || "-",
+                )
+                .join(" ");
+        };
+        const edgeFrom = (source: string) => currentContext().edges.find((edge) => edge.source === source)!;
+        const insert = (source: string, position: number, target = "target", reconnectingEdge?: Edge) =>
+            act(() => {
+                execute().startChangeTransaction();
+                execute().insertEdge(source, target, position, reconnectingEdge);
+            });
+        /** The state of the edges, the ports and the saved inputs, which are stored separately. */
+        const state = () => ({
+            target: inputs("target"),
+            other: inputs("other"),
+            saved: currentOperatorNodes()
+                .filter(({ nodeId }) => ["other", "target"].includes(nodeId))
+                .map((op) => op.inputs.map((input) => input ?? "-").join(" ")),
+        });
+
+        it.each([
+            ["a new input at the top", "E", 0, "E A B C -", "D -", ["D", "E A B C"]],
+            ["a new input in the middle", "E", 2, "A B E C -", "D -", ["D", "A B E C"]],
+            ["an input of another node", "D", 1, "A D B C -", "-", ["", "A D B C"]],
+            ["an input further down", "A", 2, "B A C -", "D -", ["D", "B A C"]],
+            ["an input further up", "C", 0, "C A B -", "D -", ["D", "C A B"]],
+        ])("inserts %s in one undo step", async (_, source, position, target, other, saved) => {
+            await setupInputs();
+            const before = state();
+            expect(before).toEqual({ target: "A B C -", other: "D -", saved: ["D", "A B C"] });
+
+            insert(source, position);
+
+            const after = { target, other, saved };
+            expect(state()).toEqual(after);
+            expect(currentContext().edges.filter((edge) => edge.source === source)).toHaveLength(1);
+            checkUndoAndRedo(
+                () => expect(state()).toEqual(before),
+                () => expect(state()).toEqual(after),
+            );
+        });
+
+        it("moves the dragged edge like a new connection from the same node", async () => {
+            await setupInputs();
+            insert("A", 2, "target", edgeFrom("A"));
+            expect(inputs("target")).toBe("B A C -");
+            insert("D", 0, "target", edgeFrom("D"));
+            expect(state()).toEqual({ target: "D B A C -", other: "-", saved: ["", "D B A C"] });
+        });
+
+        it("keeps empty ports", async () => {
+            await setupInputs();
+            act(() => execute().addEdge("E", "target", "3"));
+            act(() => execute().deleteSelection([], [edgeFrom("C").id]));
+            expect(inputs("target")).toBe("A B - E -");
+            expect(currentContext().insertPositions("D", "target")).toEqual([0, 1]);
+
+            insert("D", 1);
+            expect(inputs("target")).toBe("A D B - E -");
+            insert("A", 2);
+            expect(inputs("target")).toBe("D A B - E -");
+        });
+
+        it("offers only positions that change something", async () => {
+            await setupInputs();
+            const { insertPositions } = currentContext();
+            expect(insertPositions("E", "target")).toEqual([0, 1, 2]);
+            expect(insertPositions("D", "target")).toEqual([0, 1, 2]);
+            expect(insertPositions("A", "target")).toEqual([2]);
+            expect(insertPositions("B", "target", edgeFrom("B"))).toEqual([0]);
+            expect(insertPositions("C", "target")).toEqual([0, 1]);
+            expect(insertPositions("D", "other")).toEqual([]);
+            expect(insertPositions("E", "gap")).toEqual([]);
+        });
+
+        it("does nothing if the position is not available anymore", async () => {
+            await setupInputs();
+            const before = state();
+            const edge = edgeFrom("D");
+            insert("E", 3);
+            insert("B", 1);
+            expect(state()).toEqual(before);
+            act(() => execute().deleteSelection([], [edge.id]));
+            insert("D", 1, "target", edge);
+            expect(inputs("target")).toBe("A B C -");
+        });
+
+        it("offers nothing for a fixed number of ports and in read-only mode", async () => {
+            const portSpecification: IPortSpecification = { type: "count", minInputPorts: 2, maxInputPorts: 2 };
+            await setupInputs({
+                initialRuleNodes: [
+                    ...["A", "B", "C"].map((nodeId) => node({ nodeId })),
+                    node({ nodeId: "target", inputs: ["A", "B"], portSpecification }),
+                ],
+            });
+            expect(currentContext().insertPositions("C", "target")).toEqual([]);
+
+            await setupInputs({ contextOverrides: { readOnlyMode: true } });
+            expect(currentContext().insertPositions("E", "target")).toEqual([]);
+        });
+
+        it("offers nothing if the connection is only valid as a replacement", async () => {
+            const path = (nodeId: string, pluginId: string) =>
+                node({ nodeId, pluginId, pluginType: "PathInputOperator" });
+            await setupInputs({
+                initialRuleNodes: [
+                    path("source1", "sourcePathInput"),
+                    path("source2", "sourcePathInput"),
+                    path("target1", "targetPathInput"),
+                    node({ nodeId: "transform", pluginType: "TransformOperator", inputs: ["source1"] }),
+                ],
+                validateConnection: ruleUtils.validateConnection,
+            });
+            const { insertPositions, isValidEdge } = currentContext();
+            expect(isValidEdge("target1", "transform", "0")).toBe(true);
+            expect(insertPositions("target1", "transform")).toEqual([]);
+            expect(insertPositions("source2", "transform")).toEqual([0]);
+        });
     });
 
     it("should connect to the first free handle of a node when no handle is specified", async () => {

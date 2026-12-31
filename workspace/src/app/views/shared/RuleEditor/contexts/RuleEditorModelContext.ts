@@ -75,6 +75,12 @@ export interface RuleEditorModelContextProps {
         targetHandleId: string,
         reconnectingEdge?: Edge,
     ) => boolean;
+    /** The input port positions of the target node before which the source node can be inserted as input.
+     * Empty if inserting is not supported, e.g. for nodes with a fixed number of ports, or the connection is not valid.
+     *
+     * @param reconnectingEdge The existing edge if its end is moved.
+     */
+    insertPositions: (sourceNodeId: string, targetNodeId: string, reconnectingEdge?: Edge) => number[];
     /** Center the node having the given ID.
      * Returns true if the node has been found and centered, else false. */
     centerNode: (nodeId: string) => boolean;
@@ -122,6 +128,9 @@ export interface IModelActions {
         previousTargetHandle?: string,
     ) => void;
     reconnectEdge: (edge: Edge, source: string, target: string, targetHandle?: string) => void;
+    /** Insert the source node as input at the given position of the target node. The existing inputs keep their order.
+     * An existing connection of the source node is moved. Does nothing if this is not one of the `insertPositions`. */
+    insertEdge: (sourceNodeId: string, targetNodeId: string, position: number, reconnectingEdge?: Edge) => void;
     /** Copy and paste a selection of nodes. Move pasted selection by the defined offset. */
     copyAndPasteNodes: (nodeIds: string[], offset?: XYPosition) => void;
     /** Just copy a selection of nodes. */
@@ -164,6 +173,7 @@ export const ruleEditorModelActionsDefaultValue: IModelActions = {
     changeNodeParameter: NOP,
     addEdge: NOP,
     reconnectEdge: NOP,
+    insertEdge: NOP,
     autoLayout: NOP,
     addNodeByPlugin: NOP,
     changeSize: NOP,
@@ -200,6 +210,7 @@ export const ruleEditorModelContextDefaultValue: RuleEditorModelContextProps = {
     resetToSavedState: () => false,
     resetToSavedStateClearsHistory: false,
     isValidEdge: () => true,
+    insertPositions: () => [],
     centerNode: () => true,
     ruleOperatorNodes: () => [],
     executeExternalRuleModelChange: NOP,

@@ -1684,6 +1684,79 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
             edge,
         );
 
+    const insertPositions = (sourceNodeId: string, targetNodeId: string, reconnectingEdge?: Edge): number[] => {
+        const targetNode = utils.nodeById(current.elements, targetNodeId);
+        if (isReadOnly() || !targetNode?.data.businessData.dynamicPorts) {
+            return [];
+        }
+        const inputHandles = utils.inputHandles(targetNode);
+        const freeHandleId = inputHandles[inputHandles.length - 1]?.id;
+        // It must be valid as an additional input, not only as a replacement of an existing one
+        if (!freeHandleId || !isValidEdge(sourceNodeId, targetNodeId, freeHandleId, reconnectingEdge)) {
+            return [];
+        }
+        const occupiedByOtherNode = new Set(
+            utils
+                .findEdges({ elements: current.elements, target: targetNodeId })
+                // The positions next to the current port of the source node would not change anything
+                .filter((edge) => edge.source !== sourceNodeId)
+                .map((edge) => Number(edge.targetHandle)),
+        );
+        return inputHandles
+            .map((_, position) => position)
+            .filter(
+                (position) =>
+                    occupiedByOtherNode.has(position) && (position === 0 || occupiedByOtherNode.has(position - 1)),
+            );
+    };
+
+    const insertEdge = (sourceNodeId: string, targetNodeId: string, position: number, reconnectingEdge?: Edge) => {
+        // The inputs might have been changed while the connection was dragged
+        if (!insertPositions(sourceNodeId, targetNodeId, reconnectingEdge).includes(position)) {
+            return;
+        }
+        changeElementsInternal((els) => {
+            if (reconnectingEdge && !utils.edgeById(els, reconnectingEdge.id)) {
+                return els;
+            }
+            // Every node has at most one output connection
+            const movedEdges = utils.findEdges({ elements: els, source: sourceNodeId });
+            const closedPort = movedEdges
+                .filter((edge) => edge.target === targetNodeId)
+                .map((edge) => Number(edge.targetHandle))[0];
+            const withoutClosedPort = (port: number) =>
+                closedPort !== undefined && port > closedPort ? port - 1 : port;
+            const newPort = withoutClosedPort(position);
+            // The port ID is the position, so all inputs that change their position need to be connected again
+            const shiftedEdges = utils
+                .findEdges({ elements: els, target: targetNodeId })
+                .filter((edge) => edge.source !== sourceNodeId)
+                .map((edge) => {
+                    const port = withoutClosedPort(Number(edge.targetHandle));
+                    return { edge, targetHandle: String(port >= newPort ? port + 1 : port) };
+                })
+                .filter(({ edge, targetHandle }) => edge.targetHandle !== targetHandle);
+            // Delete all edges first, because there can only be one edge per port
+            const withoutChangedEdges = addAndExecuteRuleModelChangeInternal(
+                RuleModelChangesFactory.deleteEdges([...movedEdges, ...shiftedEdges.map(({ edge }) => edge)]),
+                els,
+            );
+            const newEdge = utils.createEdge(
+                sourceNodeId,
+                targetNodeId,
+                String(newPort),
+                edgeType(nodeMap.get(sourceNodeId)?.node),
+            );
+            return addAndExecuteRuleModelChangeInternal(
+                RuleModelChangesFactory.addEdges([
+                    ...shiftedEdges.map(({ edge, targetHandle }) => ({ ...edge, targetHandle })),
+                    newEdge,
+                ]),
+                withoutChangedEdges,
+            );
+        }, true);
+    };
+
     const pasteNodes = async (e: ClipboardEvent) => {
         const generation = editGeneration.current;
         if (isReadOnly()) {
@@ -2594,6 +2667,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                     changeNodeParameter,
                     addEdge,
                     reconnectEdge,
+                    insertEdge,
                     autoLayout,
                     changeSize,
                     changeStickyNodeProperties: changeStickyNodeProps,
@@ -2601,6 +2675,7 @@ export const RuleEditorModel = ({ children }: RuleEditorModelProps) => {
                 },
                 unsavedChanges,
                 isValidEdge,
+                insertPositions,
                 centerNode,
                 ruleOperatorNodes,
                 executeExternalRuleModelChange,
